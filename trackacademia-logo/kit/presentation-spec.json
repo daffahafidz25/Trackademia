@@ -1,0 +1,40 @@
+{
+  "brand": "Trackademia",
+  "tagline": "Track semua urusan kuliah, lalu tenang.",
+  "brief": "Aplikasi web untuk mahasiswa UI: jadwal kuliah, tugas & progress, Google Calendar & Drive, focus timer, dan Semester Wrapped. Harus terasa tenang, terstruktur, modern, dan tetap jelas di ukuran ikon.",
+  "adjectives": ["tenang", "terstruktur", "progresif", "modern"],
+  "criteria": "Berhasil jika: terbaca sebagai A di 16 px, punya satu detail khas, bekerja satu warna, dan tidak memakai klise pendidikan (toga, buku, pensil).",
+  "industry": "education",
+  "mockups": ["app-icon", "website", "favicon-tab", "social", "sticker", "tshirt"],
+  "nav": ["Fitur", "Cara Kerja", "Wrapped", "FAQ"],
+  "brand_color": "#2563EB",
+  "greyscale": false,
+  "final": true,
+  "designer": "Tim Trackademia",
+  "round": 3,
+  "concepts": [
+    {
+      "name": "Step A",
+      "symbol": "trackademia-symbol-color.svg",
+      "lockup": "trackademia-horizontal-color.svg",
+      "stacked": "trackademia-stacked-color.svg",
+      "avatar": "trackademia-app-icon.svg",
+      "symbol_on_tile": "trackademia-symbol-reversed.svg",
+      "lockup_on_dark": "trackademia-horizontal-reversed.svg",
+      "tile_color": "#0B1530",
+      "idea": "Huruf A yang kaki kirinya berupa anak tangga — tiap anak tangga adalah satu semester yang sudah dinaiki.",
+      "rationale": [
+        "A = Academia; anak tangga = progres yang dilacak (Track)",
+        "Detail tangga berwarna kobalt adalah satu-satunya aksen — mudah diingat",
+        "Kaki kanan miring tepat 60°, grid 4 unit, tanpa gradien — bersih di 16 px dan satu warna",
+        "Wordmark Plus Jakarta Sans (OFL), sama dengan font UI aplikasi"
+      ]
+    }
+  ],
+  "recommendation": "Step A sebagai logo utama; versi kecil (satu anak tangga tebal) khusus favicon & ukuran < 24 px.",
+  "next_steps": [
+    "Ganti nama & logo di landing page dan aplikasi",
+    "Cek merek dagang sebelum dipakai publik",
+    "Turunkan pola tangga jadi elemen visual (progress bar, ilustrasi)"
+  ]
+}
