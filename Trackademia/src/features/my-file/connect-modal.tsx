@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { Check, Folder, FolderOpen, HardDrive, ShieldCheck } from "lucide-react"
-import { EASE, SUBJECTS, type SubjectKey } from "@/components/shared/primitives"
+import { EASE } from "@/components/shared/primitives"
+import { useCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { SEMESTER } from "./data"
@@ -36,7 +37,7 @@ export function ConnectModal({ open, onClose, onDone }: { open: boolean; onClose
   }, [step])
 
   const done = step >= STEPS.length
-  const subjects = Object.keys(SUBJECTS) as SubjectKey[]
+  const { subjects } = useCatalog()
 
   return (
     <AnimatePresence>
@@ -103,7 +104,7 @@ export function ConnectModal({ open, onClose, onDone }: { open: boolean; onClose
                 <TreeRow show={step >= 1 || done} depth={0} label="Academic Tracker" open />
                 <TreeRow show={step >= 2 || done} depth={1} label={SEMESTER} open />
                 {subjects.map((k, i) => (
-                  <TreeRow key={k} show={step >= 3 || done} delay={i * 0.12} depth={2} label={SUBJECTS[k].name} color={SUBJECTS[k].color} />
+                  <TreeRow key={k.key} show={step >= 3 || done} delay={i * 0.12} depth={2} label={k.name} color={k.color} />
                 ))}
               </div>
               <div aria-hidden className="pointer-events-none absolute -right-16 -bottom-16 size-56 rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, var(--brand-glow), transparent)" }} />

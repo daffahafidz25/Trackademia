@@ -1,0 +1,431 @@
+"use client"
+
+import { useRef, useState, type ReactNode } from "react"
+import { AnimatePresence, motion } from "motion/react"
+import { AlertTriangle, BookPlus, Check, MapPin, Plus, Shapes, StickyNote, X } from "lucide-react"
+import { EASE } from "@/components/shared/primitives"
+import { AddLabelPanel } from "@/components/shared/add-label-panel"
+import { nextTone } from "@/components/shared/courses"
+import { useToast } from "@/components/shared/toast"
+import { useSchedCatalog } from "./catalog"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
+import { cn } from "@/lib/utils"
+import { ReminderChip, Switch } from "./session-drawer"
+import { DAYS, DAYS_SHORT, GRID_END, GRID_START, REMINDERS, fmt, fmtDuration, fmtRange, overlaps, parseTime, type DayIndex, type Session } from "./data"
+
+export type Draft = Omit<Session, "id"> & { id?: string }
+
+export const blankDraft = (p: Partial<Draft> = {}): Draft => ({
+  subject: "kalkulus",
+  type: "Kuliah",
+  day: 0,
+  start: 8 * 60,
+  end: 9 * 60 + 40,
+  room: "",
+  reminder: 15,
+  synced: true,
+  ...p,
+})
+
+const DURATIONS = [50, 100, 150]
+const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "" }
+
+function MetaInput({ label, value, onChange, placeholder, mono, className, inputMode }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; mono?: boolean; className?: string; inputMode?: "numeric" }) {
+  return (
+    <label className={cn("flex flex-col gap-1", className)}>
+      <span className="text-[10px] font-semibold text-subtle">{label}</span>
+      <input
+        value={value}
+        inputMode={inputMode}
+        maxLength={48}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+        placeholder={placeholder}
+        className={cn("h-9 w-full min-w-0 rounded-md border border-line bg-[var(--bg-surface-solid)] px-2.5 text-xs text-strong outline-none placeholder:text-subtle focus:border-brand", mono && "num")}
+      />
+    </label>
+  )
+}
+
+/** Add / edit class drawer with live preview and clash detection. */
+export function SessionForm({ draft, sessions, onClose, onSave }: { draft: Draft | null; sessions: Session[]; onClose: () => void; onSave: (d: Draft) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(!!draft, ref, onClose)
+  return (
+    <AnimatePresence>
+      {draft && (
+        <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-labelledby="form-title">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="absolute inset-0 bg-[#040711]/55 backdrop-blur-sm" />
+          <motion.div
+            ref={ref}
+            initial={{ x: "100%", opacity: 0.6 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: "100%", opacity: 0.6 }}
+            transition={{ type: "spring", stiffness: 300, damping: 34 }}
+            className="surface absolute inset-y-0 right-0 flex w-full max-w-lg flex-col overflow-hidden sm:inset-y-3 sm:right-3 sm:rounded-xl"
+          >
+            <Form initial={draft} sessions={sessions} onClose={onClose} onSave={onSave} />
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions: Session[]; onClose: () => void; onSave: (d: Draft) => void }) {
+  const { course, courses, types, addCourse, removeCourse, addType, removeType } = useSchedCatalog()
+  const toast = useToast()
+  const [adding, setAdding] = useState<null | "course" | "type">(null)
+  const [meta, setMeta] = useState(BLANK_META)
+  const [d, setD] = useState<Draft>(initial)
+  const [startStr, setStartStr] = useState(fmt(initial.start))
+  const [endStr, setEndStr] = useState(fmt(initial.end))
+  const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
+  const editing = !!initial.id
+
+  const start = parseTime(startStr)
+  const end = parseTime(endStr)
+  const timeErr = Number.isNaN(start) || Number.isNaN(end) ? "Isi jam mulai & selesai." : end <= start ? "Jam selesai harus setelah jam mulai." : start < GRID_START || end > GRID_END ? `Jam kuliah antara ${fmt(GRID_START)}–${fmt(GRID_END)}.` : null
+  const roomErr = !d.room.trim() ? "Ruang wajib diisi." : null
+  const valid = !timeErr && !roomErr
+  const probe = { day: d.day, start: Number.isNaN(start) ? 0 : start, end: Number.isNaN(end) ? 0 : end }
+  const clashes = timeErr ? [] : sessions.filter((o) => o.id !== d.id && overlaps(o, probe))
+  const rooms = Array.from(new Set(sessions.map((s) => s.room))).sort()
+  const color = course(d.subject).color
+  const c = course(d.subject)
+  const [touched, setTouched] = useState(false)
+
+  const setDuration = (min: number) => {
+    if (Number.isNaN(start)) return
+    setEndStr(fmt(Math.min(start + min, GRID_END)))
+  }
+  const submit = () => {
+    setTouched(true)
+    if (!valid) return
+    onSave({ ...d, start, end, room: d.room.trim(), note: d.note?.trim() || undefined })
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between border-b border-line p-5">
+        <div>
+          <h2 id="form-title" className="text-lg font-bold tracking-tight text-strong">
+            {editing ? "Ubah jadwal" : "Tambah jadwal"}
+          </h2>
+          <p className="text-xs text-subtle">Berulang setiap minggu sampai akhir semester · otomatis dicek bentrok.</p>
+        </div>
+        <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} aria-label="Tutup" className="grid size-9 place-items-center rounded-pill border border-line text-strong hover:bg-muted">
+          <X className="size-4" />
+        </motion.button>
+      </div>
+
+      <motion.form
+        id="session-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+        className="flex-1 space-y-6 overflow-y-auto p-5"
+        initial="hidden"
+        animate="show"
+        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.12 } } }}
+      >
+        {/* live preview */}
+        <motion.div variants={step} className="relative overflow-hidden rounded-lg border border-line p-4" style={{ background: `linear-gradient(120deg, color-mix(in oklab, ${color} 18%, var(--bg-surface-solid)), var(--bg-surface-solid) 70%)` }}>
+          <motion.span aria-hidden layout className="absolute inset-y-0 left-0 w-1" style={{ background: color }} />
+          <p className="text-[10px] font-bold tracking-[0.12em] text-subtle uppercase">Pratinjau</p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p key={d.subject} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="mt-1 text-lg font-bold tracking-tight text-strong">
+              {c.name} <span className="text-sm font-semibold text-subtle">· {d.type}</span>
+            </motion.p>
+          </AnimatePresence>
+          <p className="mt-1 text-sm text-body">
+            {DAYS[d.day]} · <span className="num font-semibold text-strong">{timeErr ? "--:--" : fmtRange({ start, end })}</span>
+            {!timeErr && <span className="text-subtle"> ({fmtDuration(end - start)})</span>}
+            {d.room && <span className="text-subtle"> · {d.room}</span>}
+          </p>
+        </motion.div>
+
+        <motion.fieldset variants={step}>
+          <Legend>Mata kuliah</Legend>
+          <motion.div layout className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <AnimatePresence initial={false}>
+              {courses.map((k) => {
+                const on = d.subject === k.key
+                const removable = k.custom && !sessions.some((s) => s.subject === k.key) && !on
+                return (
+                  <motion.div key={k.key} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} className="relative">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => set({ subject: k.key })}
+                      aria-pressed={on}
+                      className={cn("flex h-10 w-full items-center gap-2 rounded-md border px-2.5 text-left text-xs font-semibold transition-colors", on ? "text-strong" : "border-line text-body hover:border-brand/30", removable && "pr-7")}
+                      style={on ? { borderColor: k.color, background: `color-mix(in oklab, ${k.color} 14%, transparent)` } : undefined}
+                    >
+                      <span className="size-2 shrink-0 rounded-full" style={{ background: k.color }} />
+                      <span className="truncate" title={k.name}>
+                        {k.short}
+                      </span>
+                      {on && <Check className="ml-auto size-3.5 shrink-0" style={{ color: k.color }} />}
+                    </motion.button>
+                    {removable && (
+                      <button type="button" onClick={() => removeCourse(k.key)} aria-label={`Hapus mata kuliah ${k.short}`} className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-pill text-subtle hover:bg-mk-rose/15 hover:text-mk-rose">
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+            {adding !== "course" && (
+              <motion.button type="button" layout whileTap={{ scale: 0.95 }} onClick={() => setAdding("course")} className="flex h-10 items-center justify-center gap-1.5 rounded-md border border-dashed border-brand/40 px-2.5 text-xs font-semibold text-brand transition-colors hover:border-brand hover:bg-brand-soft dark:border-glow/40 dark:text-glow">
+                <Plus className="size-3.5" /> Matkul baru
+              </motion.button>
+            )}
+          </motion.div>
+          <AnimatePresence initial={false}>
+            {adding === "course" && (
+              <AddLabelPanel
+                key="add-course"
+                icon={BookPlus}
+                title="Tambah mata kuliah"
+                hint="Juga muncul di My File sebagai folder baru."
+                placeholder="Nama singkat, mis. Sistem Operasi"
+                defaultTone={nextTone(courses.map((x) => x.color))}
+                onCancel={() => setAdding(null)}
+                onSubmit={(name, tone) => {
+                  const sks = Number(meta.sks)
+                  const r = addCourse({ name, tone, fullName: meta.fullName.trim() || undefined, code: meta.code.trim() || undefined, sks: sks > 0 ? sks : undefined, lecturer: meta.lecturer.trim() || undefined, klass: meta.klass.trim() || undefined })
+                  if (r.ok) {
+                    set({ subject: r.value })
+                    setAdding(null)
+                    setMeta(BLANK_META)
+                    toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `“${name.trim()}” siap dipakai di Jadwal & My File.` })
+                  }
+                  return r
+                }}
+              >
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <MetaInput className="col-span-2" label="Nama lengkap" placeholder="mis. Sistem Operasi Lanjut" value={meta.fullName} onChange={(v) => setMeta((m) => ({ ...m, fullName: v }))} />
+                  <MetaInput label="Kode" placeholder="CSGE602055" value={meta.code} onChange={(v) => setMeta((m) => ({ ...m, code: v }))} mono />
+                  <MetaInput label="SKS" placeholder="3" value={meta.sks} onChange={(v) => setMeta((m) => ({ ...m, sks: v.replace(/\D/g, "").slice(0, 1) }))} mono inputMode="numeric" />
+                  <MetaInput label="Dosen" placeholder="Nama dosen" value={meta.lecturer} onChange={(v) => setMeta((m) => ({ ...m, lecturer: v }))} />
+                  <MetaInput label="Kelas" placeholder="Kelas A" value={meta.klass} onChange={(v) => setMeta((m) => ({ ...m, klass: v }))} />
+                </div>
+                <p className="mt-1.5 text-[10px] text-subtle">Semua detail opsional — bisa dikosongkan.</p>
+              </AddLabelPanel>
+            )}
+          </AnimatePresence>
+          {adding !== "course" && (
+            <p className="num mt-2 text-[11px] text-subtle">{[c.code, c.sks ? `${c.sks} SKS` : "", c.klass, c.lecturer].filter(Boolean).join(" · ") || "Matkul kustom · tanpa detail tambahan"}</p>
+          )}
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend>Jenis pertemuan</Legend>
+          <motion.div layout className="mt-2 flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+            {types.map((t) => {
+              const on = d.type === t.name
+              const removable = t.custom && !on && !sessions.some((s) => s.type === t.name)
+              return (
+                <motion.div key={t.name} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="relative flex min-w-[22%] flex-1">
+                  <button type="button" onClick={() => set({ type: t.name })} aria-pressed={on} className={cn("relative h-9 flex-1 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors", on ? "text-strong" : "text-body hover:text-strong", removable && "pr-6")}>
+                    {on && <motion.span layoutId="type-pill" className="absolute inset-0 rounded-md bg-[var(--bg-surface-solid)] shadow-[var(--shadow-glass)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+                    <span className="relative">{t.name}</span>
+                  </button>
+                  {removable && (
+                    <button type="button" onClick={() => removeType(t.name)} aria-label={`Hapus jenis ${t.name}`} className="absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-pill text-subtle hover:bg-mk-rose/15 hover:text-mk-rose">
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </motion.div>
+              )
+            })}
+            {adding !== "type" && (
+              <motion.button type="button" layout whileTap={{ scale: 0.95 }} onClick={() => setAdding("type")} className="flex h-9 min-w-[22%] flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-brand/40 px-2.5 text-xs font-semibold whitespace-nowrap text-brand hover:bg-brand-soft dark:border-glow/40 dark:text-glow">
+                <Plus className="size-3.5" /> Jenis baru
+              </motion.button>
+            )}
+          </motion.div>
+          <AnimatePresence initial={false}>
+            {adding === "type" && (
+              <AddLabelPanel
+                key="add-type"
+                icon={Shapes}
+                title="Tambah jenis pertemuan"
+                hint="Warna mengikuti mata kuliah. Contoh: Kuis, UTS, Kelas Pengganti."
+                placeholder="mis. Kelas Pengganti"
+                tones={false}
+                defaultTone={nextTone([])}
+                onCancel={() => setAdding(null)}
+                onSubmit={(name) => {
+                  const r = addType(name)
+                  if (r.ok) {
+                    set({ type: r.value })
+                    setAdding(null)
+                    toast({ tone: "success", title: "Jenis pertemuan ditambahkan", desc: `“${r.value}” bisa dipilih untuk semua jadwal.` })
+                  }
+                  return r
+                }}
+              />
+            )}
+          </AnimatePresence>
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend>Hari</Legend>
+          <div className="mt-2 grid grid-cols-6 gap-1.5">
+            {([0, 1, 2, 3, 4, 5] as DayIndex[]).map((i) => (
+              <motion.button
+                type="button"
+                key={i}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => set({ day: i })}
+                aria-pressed={d.day === i}
+                aria-label={DAYS[i]}
+                className={cn("relative h-10 rounded-md border text-xs font-semibold transition-colors", d.day === i ? "border-transparent text-white" : "border-line text-body hover:border-brand/30")}
+              >
+                {d.day === i && <motion.span layoutId="form-day" className="absolute inset-0 rounded-md bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+                <span className="relative">{DAYS_SHORT[i]}</span>
+              </motion.button>
+            ))}
+          </div>
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend>Waktu</Legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <TimeField label="Mulai" value={startStr} onChange={setStartStr} />
+            <TimeField label="Selesai" value={endStr} onChange={setEndStr} />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-subtle">Durasi cepat:</span>
+            {DURATIONS.map((m) => (
+              <button type="button" key={m} onClick={() => setDuration(m)} className={cn("num h-7 rounded-pill border px-2.5 text-[11px] font-semibold transition-colors", !timeErr && end - start === m ? "border-brand bg-brand-soft text-brand dark:text-glow" : "border-line text-body hover:border-brand/30")}>
+                {fmtDuration(m)}
+              </button>
+            ))}
+          </div>
+          <AnimatePresence>
+            {timeErr && touched && (
+              <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} role="alert" className="mt-2 text-xs font-semibold text-mk-rose">
+                {timeErr}
+              </motion.p>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {clashes.length > 0 && (
+              <motion.div initial={{ opacity: 0, height: 0, marginTop: 0 }} animate={{ opacity: 1, height: "auto", marginTop: 10 }} exit={{ opacity: 0, height: 0, marginTop: 0 }} transition={{ ease: EASE }} className="overflow-hidden" role="status">
+                <div className="flex gap-2.5 rounded-lg border border-mk-amber/50 bg-mk-amber/10 p-3 text-xs text-body">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-mk-amber" />
+                  <div>
+                    <p className="font-bold text-strong">Bentrok dengan {clashes.length} jadwal</p>
+                    {clashes.map((o) => (
+                      <p key={o.id}>
+                        {course(o.subject).name} ({o.type}) · <span className="num">{fmtRange(o)}</span>
+                      </p>
+                    ))}
+                    <p className="mt-1 text-subtle">Tetap bisa disimpan — bloknya akan ditandai merah.</p>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend htmlFor="room">Ruang</Legend>
+          <div className="relative mt-2">
+            <MapPin className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-subtle" />
+            <input
+              id="room"
+              list="room-list"
+              value={d.room}
+              onChange={(e) => set({ room: e.target.value })}
+              placeholder="mis. Gd. A · R. 2.2301"
+              aria-invalid={!!(roomErr && touched)}
+              className={cn("h-11 w-full rounded-md border bg-[var(--bg-surface-solid)] pr-3 pl-10 text-sm text-strong outline-none placeholder:text-subtle focus:border-brand", roomErr && touched ? "border-mk-rose" : "border-line")}
+            />
+            <datalist id="room-list">
+              {rooms.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          </div>
+          {roomErr && touched && (
+            <p role="alert" className="mt-1.5 text-xs font-semibold text-mk-rose">
+              {roomErr}
+            </p>
+          )}
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend>Pengingat</Legend>
+          <div role="radiogroup" aria-label="Pengingat" className="mt-2 flex flex-wrap gap-1.5">
+            {REMINDERS.map((r) => (
+              <ReminderChip key={r} r={r} group="form" active={d.reminder === r} onClick={() => set({ reminder: r })} />
+            ))}
+          </div>
+        </motion.fieldset>
+
+        <motion.fieldset variants={step}>
+          <Legend htmlFor="note">Catatan (opsional)</Legend>
+          <div className="relative mt-2">
+            <StickyNote className="pointer-events-none absolute top-3 left-3.5 size-4 text-subtle" />
+            <textarea id="note" rows={2} value={d.note ?? ""} onChange={(e) => set({ note: e.target.value })} placeholder="mis. Bawa laptop, kuis di 30 menit awal" className="w-full resize-none rounded-md border border-line bg-[var(--bg-surface-solid)] py-2.5 pr-3 pl-10 text-sm text-strong outline-none placeholder:text-subtle focus:border-brand" />
+          </div>
+        </motion.fieldset>
+
+        <motion.div variants={step} className="flex items-center gap-3 rounded-lg border border-line p-3.5">
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-strong">Sinkron ke Google Calendar</p>
+            <p className="text-[11px] text-subtle">Acara berulang mingguan otomatis dibuat di kalendermu.</p>
+          </div>
+          <Switch on={d.synced} label="Sinkron ke Google Calendar" onChange={(v) => set({ synced: v })} />
+        </motion.div>
+      </motion.form>
+
+      <div className="flex gap-2 border-t border-line p-4">
+        <motion.button type="button" whileTap={{ scale: 0.96 }} onClick={onClose} className="h-11 rounded-pill border border-line px-5 text-sm font-semibold text-strong hover:bg-muted">
+          Batal
+        </motion.button>
+        <motion.button
+          type="submit"
+          form="session-form"
+          whileHover={{ scale: valid ? 1.02 : 1 }}
+          whileTap={{ scale: 0.96 }}
+          className={cn(
+            "group relative flex h-11 flex-1 items-center justify-center gap-2 overflow-hidden rounded-pill bg-[linear-gradient(135deg,#1D4ED8_0%,#2563EB_45%,#38BDF8_120%)] text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(37,99,235,0.9)] transition-opacity",
+            !valid && "opacity-60"
+          )}
+        >
+          <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-shine bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+          <Check className="size-4" /> {editing ? "Simpan perubahan" : "Simpan jadwal"}
+        </motion.button>
+      </div>
+    </>
+  )
+}
+
+const step = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } } }
+
+function Legend({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
+  const cls = "text-xs font-bold tracking-wide text-subtle uppercase"
+  return htmlFor ? (
+    <label htmlFor={htmlFor} className={cls}>
+      {children}
+    </label>
+  ) : (
+    <legend className={cls}>{children}</legend>
+  )
+}
+
+function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="flex flex-col gap-0.5 rounded-md border border-line bg-[var(--bg-surface-solid)] px-3 py-2 focus-within:border-brand">
+      <span className="text-[11px] font-semibold text-subtle">{label}</span>
+      <input type="time" step={300} min={fmt(GRID_START)} max={fmt(GRID_END)} value={value} onChange={(e) => onChange(e.target.value)} className="num w-full min-w-0 bg-transparent text-base font-semibold text-strong outline-none [color-scheme:light] dark:[color-scheme:dark]" />
+    </label>
+  )
+}

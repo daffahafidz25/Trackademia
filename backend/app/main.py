@@ -1,0 +1,48 @@
+"""Trackademia API — jalankan: `uvicorn app.main:app --reload` (lihat README)."""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import settings
+from .db import Base, engine
+from .deps import CurrentUser
+from .routers import catalog, files, schedule
+from .schemas import UserOut
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(engine)
+    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    yield
+
+
+app = FastAPI(
+    title="Trackademia API",
+    version="0.1.0",
+    description="Backend Trackademia: mata kuliah, My File (upload & tagging), dan Jadwal Kuliah. Auth masih akun demo sampai SSO UI tersambung.",
+    lifespan=lifespan,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(catalog.router)
+app.include_router(files.router)
+app.include_router(schedule.router)
+
+
+@app.get("/api/health", tags=["sistem"])
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/me", response_model=UserOut, tags=["sistem"])
+def me(user: CurrentUser):
+    return user

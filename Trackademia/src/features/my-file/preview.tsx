@@ -3,10 +3,11 @@
 import { useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Eye, Link2, Minus, Plus, Tag, UploadCloud, X } from "lucide-react"
-import { EASE, SubjectChip, SUBJECTS } from "@/components/shared/primitives"
+import { EASE } from "@/components/shared/primitives"
+import { CourseChip, useCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
-import { DOC_TYPES, SEMESTER, formatSize, type DocType, type FileItem } from "./data"
+import { SEMESTER, formatSize, type DocType, type FileItem } from "./data"
 import { DocPaper, FileIcon, TypeBadge, extLabel, prettyName } from "./file-visuals"
 
 type Props = {
@@ -19,6 +20,7 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
   const [page, setPage] = useState(1)
   const [zoom, setZoom] = useState(1)
   const [retag, setRetag] = useState(false)
+  const { subjectOf, types } = useCatalog()
   const maxPage = Math.min(file.pages, 99)
 
   return (
@@ -31,7 +33,7 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
             {prettyName(file.name)}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <SubjectChip s={file.subject} />
+            <CourseChip s={file.subject} />
             <TypeBadge type={file.type} />
             <span className="num text-[11px] text-subtle">
               {extLabel(file.ext)} · {formatSize(file.sizeKb)}
@@ -88,8 +90,8 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
           <div>
             <dt className="text-subtle">Lokasi</dt>
-            <dd className="mt-0.5 truncate font-semibold text-strong" title={`Academic Tracker / ${SEMESTER} / ${SUBJECTS[file.subject].name}`}>
-              …/{SEMESTER}/{SUBJECTS[file.subject].name}
+            <dd className="mt-0.5 truncate font-semibold text-strong" title={`Academic Tracker / ${SEMESTER} / ${subjectOf(file.subject).name}`}>
+              …/{SEMESTER}/{subjectOf(file.subject).name}
             </dd>
           </div>
           <div>
@@ -126,7 +128,7 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
             {retag && (
               <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: EASE }} className="overflow-hidden">
                 <div className="flex flex-wrap gap-1.5 pt-2.5">
-                  {DOC_TYPES.map((t) => (
+                  {types.map(({ name: t }) => (
                     <motion.button key={t} whileTap={{ scale: 0.92 }} onClick={() => onRetag(file.id, t)} className={cn("rounded-pill border px-2.5 py-1 text-[11px] font-semibold transition-colors", t === file.type ? "border-brand bg-brand text-white" : "border-line text-body hover:border-brand/40 hover:text-strong")}>
                       {t}
                     </motion.button>

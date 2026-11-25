@@ -1,0 +1,107 @@
+"""Default catalog for every new user, plus the demo data the front-end used to keep in state."""
+
+import uuid
+from datetime import timedelta
+
+from sqlalchemy.orm import Session
+
+from .config import settings
+from .models import ClassSession, ClassType, Course, DocType, FileItem, User, utcnow
+
+# key, short name, tone, full name, code, sks, lecturer, class — mirrors SUBJECTS + schedule COURSES
+COURSES = [
+    ("kalkulus", "Kalkulus", "cobalt", "Kalkulus 2", "CSGE601012", 3, "Dr. Hendra Wijaya", "Kelas B"),
+    ("basdat", "Basis Data", "teal", "Basis Data", "CSGE602070", 4, "Dr. Rina Kusumawati", "Kelas A"),
+    ("ddp", "DDP", "violet", "Dasar-Dasar Pemrograman 2", "CSGE601021", 4, "Bayu Prasetyo, M.Kom.", "Kelas C"),
+    ("fisika", "Fisika Dasar", "amber", "Fisika Dasar 2", "SCFI601002", 3, "Prof. Lestari Anggraini", "Kelas A"),
+    ("matdis", "Matdis", "indigo", "Matematika Diskret 2", "CSGE601011", 3, "Dimas Haryanto, Ph.D.", "Kelas B"),
+    ("psikologi", "MPKT", "rose", "MPKT", "UIGE600003", 3, "Tim Dosen MPKT", "Kelas 12"),
+    ("statistik", "Statistika", "sky", "Statistika & Probabilitas", "CSGE602013", 3, "Maya Puspitasari, M.Si.", "Kelas A"),
+    ("english", "B. Inggris", "emerald", "Bahasa Inggris Akademik", "UIGE600010", 2, "Sarah Hutapea, M.A.", "Kelas 07"),
+]
+DOC_TYPES = [("Materi", "sky"), ("Kuis", "amber"), ("Soal Ujian", "rose"), ("Catatan", "emerald"), ("Referensi", "violet")]
+CLASS_TYPES = ["Kuliah", "Praktikum", "Tutorial", "Asistensi"]
+
+
+def _t(h: int, m: int = 0) -> int:
+    return h * 60 + m
+
+
+# subject, type, day, start, end, room, reminder, synced, note
+SESSIONS = [
+    ("kalkulus", "Kuliah", 0, _t(8), _t(9, 40), "Gd. A · R. 2.2301", 15, True, None),
+    ("english", "Kuliah", 0, _t(13), _t(14, 40), "Gd. B · R. 3.1104", 15, True, None),
+    ("ddp", "Kuliah", 1, _t(8), _t(9, 40), "Auditorium Fasilkom", 15, True, None),
+    ("statistik", "Kuliah", 1, _t(10), _t(11, 40), "Gd. A · R. 2.2405", 10, True, None),
+    ("ddp", "Praktikum", 1, _t(13), _t(15, 30), "Lab Komputer 1", 30, True, "Bawa laptop, Lab 09 dikumpulkan di akhir sesi."),
+    ("matdis", "Kuliah", 2, _t(8), _t(9, 40), "Gd. A · R. 2.2302", 15, True, None),
+    ("basdat", "Kuliah", 2, _t(10), _t(11, 40), "Gd. A · R. 2.2301", 15, True, None),
+    ("psikologi", "Kuliah", 2, _t(13), _t(15, 30), "Gd. Pusat · R. MPKT 4", 30, True, None),
+    ("fisika", "Kuliah", 3, _t(8), _t(9, 40), "Gd. MIPA · R. C101", 30, True, None),
+    ("fisika", "Praktikum", 3, _t(13), _t(15), "Lab Fisika Dasar", 30, True, "Modul 5: Optika — jas lab wajib."),
+    ("kalkulus", "Tutorial", 3, _t(15, 30), _t(16, 20), "Gd. A · R. 2.2201", 10, False, None),
+    ("statistik", "Tutorial", 4, _t(8), _t(9, 40), "Gd. A · R. 2.2405", 10, True, None),
+    ("basdat", "Asistensi", 4, _t(9), _t(10, 30), "Lab Komputer 2", 15, False, None),
+    ("matdis", "Tutorial", 4, _t(13, 30), _t(14, 20), "Gd. A · R. 2.2302", 10, True, None),
+]
+
+# name, ext, subject, type, size_kb, pages, hours ago, source task
+FILES = [
+    ("UTS-BasDat-2025", "pdf", "basdat", "Soal Ujian", 1840, 6, 2, None),
+    ("Materi-Normalisasi-3NF", "pdf", "basdat", "Materi", 3420, 24, 5, None),
+    ("Lampiran-ERD-Perpustakaan", "pdf", "basdat", "Catatan", 612, 3, 26, "ERD Sistem Perpustakaan"),
+    ("Kuis-2-Limit-Turunan", "docx", "kalkulus", "Kuis", 284, 4, 28, None),
+    ("Slide-Integral-Tentu", "pptx", "kalkulus", "Materi", 5120, 32, 4 * 24, None),
+    ("Catatan-OOP-Inheritance", "md", "ddp", "Catatan", 46, 2, 4 * 24 + 2, None),
+    ("Lab08-Soal-BankAccount", "pdf", "ddp", "Soal Ujian", 402, 5, 5 * 24, "Lab 08 — OOP Bank Account"),
+    ("Ref-Elmasri-Navathe-7e", "pdf", "basdat", "Referensi", 18240, 1280, 6 * 24, None),
+    ("Laporan-Praktikum-4-Bandul", "docx", "fisika", "Catatan", 920, 9, 6 * 24 + 3, "Laporan Praktikum 4"),
+    ("Rumus-Kinematika", "jpg", "fisika", "Catatan", 1310, 1, 7 * 24, None),
+    ("UTS-Matdis-2024", "pdf", "matdis", "Soal Ujian", 760, 4, 9 * 24, None),
+    ("Materi-Graf-dan-Pohon", "pdf", "matdis", "Materi", 2980, 41, 10 * 24, None),
+    ("Kuis-Distribusi-Normal", "pdf", "statistik", "Kuis", 330, 3, 12 * 24, None),
+    ("Dataset-Survei-Kelas", "xlsx", "statistik", "Referensi", 148, 1, 12 * 24 + 2, "Tugas Statistika Deskriptif"),
+    ("Essay-Draft-Academic-Writing", "docx", "english", "Catatan", 88, 3, 14 * 24, "Essay Argumentative"),
+    ("Materi-MPKT-Etika", "pdf", "psikologi", "Materi", 2210, 18, 16 * 24, None),
+    ("Ref-Stewart-Calculus", "pdf", "kalkulus", "Referensi", 24800, 1368, 22 * 24, None),
+]
+
+DEMO_USER = {"username": "nadia.rahma", "name": "Nadia Rahma", "major": "Ilmu Komputer · 2025"}
+
+
+def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
+    """Give a brand-new user the default catalog (and, for the demo account, sample jadwal + file)."""
+    demo = settings.seed_demo if demo is None else demo
+    courses: dict[str, Course] = {}
+    for i, (key, name, tone, full, code, sks, lect, klass) in enumerate(COURSES):
+        c = Course(user_id=user.id, key=key, name=name, tone=tone, full_name=full, code=code, sks=sks, lecturer=lect, klass=klass, is_default=True, position=i)
+        db.add(c)
+        courses[key] = c
+    for i, (name, tone) in enumerate(DOC_TYPES):
+        db.add(DocType(user_id=user.id, name=name, tone=tone, is_default=True, position=i))
+    for i, name in enumerate(CLASS_TYPES):
+        db.add(ClassType(user_id=user.id, name=name, is_default=True, position=i))
+    db.flush()
+
+    if demo:
+        for subj, typ, day, start, end, room, rem, synced, note in SESSIONS:
+            db.add(ClassSession(id=str(uuid.uuid4()), user_id=user.id, course_id=courses[subj].id, type=typ, day=day, start=start, end=end, room=room, reminder=rem, synced=synced, note=note))
+        now = utcnow()
+        for name, ext, subj, typ, kb, pages, hours, task in FILES:
+            db.add(
+                FileItem(
+                    id=str(uuid.uuid4()),
+                    user_id=user.id,
+                    course_id=courses[subj].id,
+                    doc_type=typ,
+                    name=name,
+                    ext=ext,
+                    size_kb=kb,
+                    pages=pages,
+                    semester=settings.semester,
+                    source_kind="tugas" if task else "upload",
+                    source_task=task,
+                    created_at=now - timedelta(hours=hours),
+                )
+            )
+    db.commit()

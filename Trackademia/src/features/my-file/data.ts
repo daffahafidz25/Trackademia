@@ -1,10 +1,9 @@
-import type { SubjectKey } from "@/components/shared/primitives"
-
 export const DOC_TYPES = ["Materi", "Kuis", "Soal Ujian", "Catatan", "Referensi"] as const
-export type DocType = (typeof DOC_TYPES)[number]
+/** Default types + any custom type the user adds (see catalog.tsx). */
+export type DocType = string
 
 /** Each document type maps to one of the 8 curated palette tokens. */
-export const TYPE_TONE: Record<DocType, string> = {
+export const TYPE_TONE: Record<(typeof DOC_TYPES)[number], string> = {
   Materi: "sky",
   Kuis: "amber",
   "Soal Ujian": "rose",
@@ -18,7 +17,8 @@ export type FileItem = {
   id: string
   name: string
   ext: Ext
-  subject: SubjectKey
+  /** SUBJECTS key or a custom matkul key (catalog.tsx) */
+  subject: string
   type: DocType
   sizeKb: number
   updated: string
@@ -27,6 +27,10 @@ export type FileItem = {
   pages: number
   source: { kind: "upload" } | { kind: "tugas"; task: string }
   fresh?: boolean
+  /** real bytes stored on the server (demo rows have none) */
+  hasContent?: boolean
+  /** added in the last 7 days (set when mapped from the API) */
+  recent?: boolean
 }
 
 export const SEMESTER = "Semester 3"

@@ -1,57 +1,71 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AnimatePresence, animate, motion, useInView, useMotionValue, useScroll, useTransform } from "motion/react"
+import { AnimatePresence, motion, useScroll, useTransform } from "motion/react"
 import { Archive, CalendarClock, FolderOpen, HardDrive, Link2, Plus, Search, UploadCloud } from "lucide-react"
 import { ShaderAnimation } from "@/components/ui/shader-animation"
 import { useTheme } from "@/components/shared/theme-provider"
-import { EASE, Reveal, SpotlightCard, SplitReveal, SUBJECTS, fadeUp, staggerParent, useIntro, type SubjectKey } from "@/components/shared/primitives"
-import { AppShell, COMMAND_EVENT, Topbar, USER } from "@/components/layout/app-shell"
+import { EASE, Reveal, SpotlightCard, SplitReveal, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
+import { CatalogProvider, useCatalog } from "./catalog"
+import { COMMAND_EVENT, Topbar, USER } from "@/components/layout/app-shell"
 import { useToast } from "@/components/shared/toast"
+import { useRemoteList } from "@/components/shared/backend"
+import { API_URL, api, uploadForm } from "@/lib/api"
+import { CountUp, Stat } from "@/components/shared/stat"
 import { CommandModal } from "./command-modal"
 import { ConnectModal } from "./connect-modal"
-import { INITIAL_FILES, SEMESTER, SEMESTER_LABEL, SYNCED_LATER, type DocType, type FileItem } from "./data"
+import { INITIAL_FILES, SEMESTER, SEMESTER_LABEL, SYNCED_LATER, type DocType, type Ext, type FileItem } from "./data"
 import { DriveCard } from "./drive-card"
 import { DEFAULT_FILTERS, FileResults, Toolbar, applyFilters, type Filters } from "./explorer"
 import { PreviewDrawer, PreviewPanel } from "./preview"
-import { UploadDrawer } from "./upload-drawer"
+import { UploadDrawer, type UploadFn } from "./upload-drawer"
 import { prettyName } from "./file-visuals"
+
+const isWide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches
+
+type ApiFile = { id: string; name: string; ext: Ext; subject: string; type: string; sizeKb: number; pages: number; source: { kind: "upload" | "tugas"; task: string | null }; createdAt: string; hasContent: boolean }
+
+function relTime(iso: string) {
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (min < 2) return "Baru saja"
+  if (min < 60) return `${min} mnt lalu`
+  const h = Math.round(min / 60)
+  if (h < 24) return `${h} jam lalu`
+  if (h < 48) return "Kemarin"
+  return new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short" })
+}
+/** API row → explorer item (only called from effects/handlers, so reading the clock here is fine). */
+const fromApi = (r: ApiFile): FileItem => ({
+  id: r.id,
+  name: r.name,
+  ext: r.ext,
+  subject: r.subject,
+  type: r.type,
+  sizeKb: r.sizeKb,
+  pages: r.pages,
+  updated: relTime(r.createdAt),
+  ts: new Date(r.createdAt).getTime(),
+  source: r.source.kind === "tugas" ? { kind: "tugas", task: r.source.task ?? "Tugas" } : { kind: "upload" },
+  hasContent: r.hasContent,
+  recent: Date.now() - new Date(r.createdAt).getTime() < 7 * 864e5,
+})
 
 export function MyFilePage() {
   return (
-    <AppShell active="my-file">
+    <CatalogProvider>
       <MyFile />
-    </AppShell>
+    </CatalogProvider>
   )
 }
-
-function CountUp({ to, suffix = "", decimals = 0 }: { to: number; suffix?: string; decimals?: number }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const inView = useInView(ref, { once: true })
-  const mv = useMotionValue(0)
-  const text = useTransform(mv, (v) => v.toFixed(decimals) + suffix)
-  useEffect(() => {
-    if (!inView) return
-    const c = animate(mv, to, { duration: 1.3, ease: EASE })
-    return () => c.stop()
-  }, [inView, mv, to])
-  return (
-    <motion.span ref={ref} className="num">
-      {text}
-    </motion.span>
-  )
-}
-
-const isWide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches
 
 function MyFile() {
   const { ready } = useIntro()
   const { theme } = useTheme()
   const toast = useToast()
-  const [files, setFiles] = useState<FileItem[]>(INITIAL_FILES)
+  const { list: files, setList: setFiles, mutate, online, loaded } = useRemoteList<ApiFile, FileItem>("/api/files", INITIAL_FILES, fromApi, { waitForServer: true })
   const [connected, setConnected] = useState(true)
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
-  const [selected, setSelected] = useState<string | null>("f1")
+  const [selected, setSelected] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [upload, setUpload] = useState(false)
   const [cmd, setCmd] = useState(false)
@@ -59,8 +73,9 @@ function MyFile() {
   const explorerRef = useRef<HTMLDivElement>(null)
 
   const set = useCallback((p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p })), [])
-  const list = useMemo(() => applyFilters(files, filters), [files, filters])
-  const current = files.find((f) => f.id === selected) ?? null
+  const { subjects, subjectOf } = useCatalog()
+  const list = useMemo(() => applyFilters(files, filters, subjectOf), [files, filters, subjectOf])
+  const current = files.find((f) => f.id === selected) ?? files[0] ?? null
 
   /* hero parallax */
   const heroRef = useRef<HTMLDivElement>(null)
@@ -85,41 +100,105 @@ function MyFile() {
     }
   }, [])
 
-  /* WBS: Sinkronisasi Otomatis Lampiran Tugas → My File (live demo) */
+  /* WBS: Sinkronisasi Otomatis Lampiran Tugas → My File (live demo).
+     offline: injected into local state; online: posted once to /api/files/attach (what the Tugas feature will
+     call), after which it simply stays in the list */
+  const alreadySynced = files.some((f) => f.name === SYNCED_LATER.name)
   useEffect(() => {
-    if (!ready || !connected) return
+    if (!ready || !connected || !loaded || alreadySynced) return
     const t1 = setTimeout(() => {
-      setFiles((fs) => (fs.some((f) => f.id === SYNCED_LATER.id) ? fs : [SYNCED_LATER, ...fs]))
-      toast({ tone: "sync", title: "Lampiran tugas tersinkron", desc: `“${prettyName(SYNCED_LATER.name)}” dari Tugas 3 otomatis masuk ke folder Kalkulus.` })
+      const announce = () => toast({ tone: "sync", title: "Lampiran tugas tersinkron", desc: `“${prettyName(SYNCED_LATER.name)}” dari Tugas 3 otomatis masuk ke folder Kalkulus.` })
+      if (!online) {
+        setFiles((fs) => (fs.some((f) => f.id === SYNCED_LATER.id) ? fs : [SYNCED_LATER, ...fs]))
+        announce()
+        return
+      }
+      const { name, ext, subject, type, sizeKb, pages, source } = SYNCED_LATER
+      api<ApiFile>("/api/files/attach", { method: "POST", json: { name, ext, subject, type, sizeKb, pages, task: source.kind === "tugas" ? source.task : "Tugas" } })
+        .then((row) => {
+          setFiles((fs) => [{ ...fromApi(row), fresh: true }, ...fs])
+          announce()
+        })
+        .catch(() => {})
     }, 5200)
     return () => clearTimeout(t1)
-  }, [ready, connected, toast])
+  }, [ready, connected, loaded, alreadySynced, online, setFiles, toast])
 
   /* fade "Baru" badges */
   useEffect(() => {
     if (!files.some((f) => f.fresh)) return
     const t = setTimeout(() => setFiles((fs) => fs.map((f) => (f.fresh ? { ...f, fresh: false } : f))), 9000)
     return () => clearTimeout(t)
-  }, [files])
+  }, [files, setFiles])
 
   const select = (f: FileItem) => {
     setSelected(f.id)
     if (!isWide()) setDrawer(true)
   }
-  const focusSubject = (s: SubjectKey | "all") => {
+  const focusSubject = (s: string | "all") => {
     set({ subject: s })
     explorerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
   }
   const retag = (id: string, type: DocType) => {
-    setFiles((fs) => fs.map((f) => (f.id === id ? { ...f, type } : f)))
+    mutate((fs) => fs.map((f) => (f.id === id ? { ...f, type } : f)), () => api(`/api/files/${id}`, { method: "PATCH", json: { type } }))
     toast({ tone: "success", title: "Tipe dokumen diperbarui", desc: `File ditandai sebagai “${type}”.` })
+  }
+
+  const uploadFiles: UploadFn = async (blobs, subject, type, onProgress) => {
+    let items: FileItem[]
+    if (online) {
+      const form = new FormData()
+      blobs.forEach((b) => form.append("files", b))
+      form.append("subject", subject)
+      form.append("type", type)
+      const rows = await uploadForm<ApiFile[]>("/api/files", form, onProgress)
+      items = rows.map((r) => ({ ...fromApi(r), fresh: true }))
+    } else {
+      for (let p = 10; p <= 100; p += 10) {
+        onProgress(p)
+        await new Promise((r) => setTimeout(r, 130))
+      }
+      const stamp = Date.now()
+      items = blobs.map((b, i) => ({
+        id: `u${stamp}-${i}`,
+        name: b.name.replace(/\.[^.]+$/, "").replace(/\s+/g, "-"),
+        ext: (b.name.split(".").pop() ?? "pdf") as Ext,
+        subject,
+        type,
+        sizeKb: Math.max(1, Math.round(b.size / 1024)),
+        updated: "Baru saja",
+        ts: stamp + i,
+        pages: 1,
+        source: { kind: "upload" as const },
+        fresh: true,
+        recent: true,
+      }))
+    }
+    setFiles((fs) => [...items, ...fs])
+    setFilters((f) => ({ ...f, q: "", type: "Semua", subject: "all", onlyTask: false, sort: "baru" }))
+    setSelected(items[0].id)
+    toast({ tone: "success", title: `${items.length} file tersimpan`, desc: `Academic Tracker / ${SEMESTER} / ${subjectOf(subject).name} · #${type}` })
+    return items
+  }
+  const onAction = (label: string) => {
+    if (label.startsWith("Mengunduh") && current) {
+      if (online && current.hasContent) {
+        const a = document.createElement("a")
+        a.href = `${API_URL}/api/files/${current.id}/content`
+        a.click()
+        return
+      }
+      toast({ tone: "info", title: "Belum ada isi file", desc: "Ini file contoh (demo). Upload file asli untuk bisa diunduh." })
+      return
+    }
+    toast({ tone: "info", title: label, desc: "Aksi demo — tersambung ke Google Drive API di versi penuh." })
   }
 
   const stats = {
     total: files.length,
     fromTask: files.filter((f) => f.source.kind === "tugas").length,
     sizeGb: files.reduce((a, f) => a + f.sizeKb, 0) / 1024 / 1024 + 1.71,
-    week: files.filter((f) => f.ts >= 85).length,
+    week: files.filter((f) => f.recent ?? f.ts >= 85).length,
   }
   const recentSync = files.filter((f) => f.source.kind === "tugas").sort((a, b) => b.ts - a.ts).slice(0, 2)
 
@@ -206,9 +285,9 @@ function MyFile() {
                     <CountUp to={stats.total} />
                   </Stat>
                   <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
-                    {(Object.keys(SUBJECTS) as SubjectKey[]).map((k) => {
-                      const n = files.filter((f) => f.subject === k).length
-                      return n ? <motion.span key={k} layout title={`${SUBJECTS[k].name}: ${n}`} style={{ flex: n, background: SUBJECTS[k].color }} /> : null
+                    {subjects.map((s) => {
+                      const n = files.filter((f) => f.subject === s.key).length
+                      return n ? <motion.span key={s.key} layout title={`${s.name}: ${n}`} style={{ flex: n, background: s.color }} /> : null
                     })}
                   </div>
                   <p className="mt-2 text-[11px] text-subtle">Distribusi per mata kuliah</p>
@@ -229,14 +308,14 @@ function MyFile() {
 
               <motion.div variants={fadeUp}>
                 <SpotlightCard className="h-full p-5">
-                  <Stat icon={Link2} label="Dari lampiran tugas" tone="teal" live>
+                  <Stat icon={Link2} label="Dari lampiran tugas" tone="teal" live="Auto-sync">
                     <CountUp to={stats.fromTask} />
                   </Stat>
                   <ul className="mt-3 space-y-1.5">
                     <AnimatePresence initial={false}>
                       {recentSync.map((f) => (
                         <motion.li key={f.id} layout initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-2 text-[11px] text-body">
-                          <span className="size-1.5 shrink-0 rounded-full" style={{ background: SUBJECTS[f.subject].color }} />
+                          <span className="size-1.5 shrink-0 rounded-full" style={{ background: subjectOf(f.subject).color }} />
                           <span className="truncate">{f.source.kind === "tugas" ? f.source.task : ""}</span>
                         </motion.li>
                       ))}
@@ -271,7 +350,7 @@ function MyFile() {
                     Semua dokumen{" "}
                     <AnimatePresence mode="wait">
                       <motion.span key={filters.subject} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="inline-block font-serif font-normal italic text-brand dark:text-glow">
-                        {filters.subject === "all" ? "semester ini" : SUBJECTS[filters.subject].name}
+                        {filters.subject === "all" ? "semester ini" : subjectOf(filters.subject).name}
                       </motion.span>
                     </AnimatePresence>
                   </h2>
@@ -290,14 +369,14 @@ function MyFile() {
 
               <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
                 <Reveal delay={0.15} y={36}>
-                  <FileResults list={list} view={filters.view} selected={selected} onSelect={select} onReset={() => setFilters({ ...DEFAULT_FILTERS, view: filters.view })} />
+                  <FileResults list={list} view={filters.view} selected={current?.id ?? null} onSelect={select} onReset={() => setFilters({ ...DEFAULT_FILTERS, view: filters.view })} />
                   <p className="mt-4 flex items-center gap-2 text-xs text-subtle">
                     <Archive className="size-3.5" /> Semester sebelumnya diarsipkan otomatis di folder Drive yang sama.
                   </p>
                 </Reveal>
                 <div className="hidden xl:block">
                   <Reveal delay={0.25} y={36} className="h-full">
-                    <PreviewPanel file={current} onRetag={retag} onAction={(a) => toast({ tone: "info", title: a, desc: "Aksi demo — tersambung ke Google Drive API di versi penuh." })} />
+                    <PreviewPanel file={current} onRetag={retag} onAction={onAction} />
                   </Reveal>
                 </div>
               </div>
@@ -306,16 +385,12 @@ function MyFile() {
         )}
       </AnimatePresence>
 
-      <PreviewDrawer open={drawer} onClose={() => setDrawer(false)} file={current} onRetag={retag} onAction={(a) => toast({ tone: "info", title: a, desc: "Aksi demo — tersambung ke Google Drive API di versi penuh." })} />
+      <PreviewDrawer open={drawer} onClose={() => setDrawer(false)} file={current} onRetag={retag} onAction={onAction} />
       <UploadDrawer
         open={upload}
         onClose={() => setUpload(false)}
-        onUploaded={(nf) => {
-          setFiles((fs) => [...nf, ...fs])
-          setFilters((f) => ({ ...f, q: "", type: "Semua", subject: "all", onlyTask: false, sort: "baru" }))
-          setSelected(nf[0].id)
-          toast({ tone: "success", title: `${nf.length} file tersimpan`, desc: `Academic Tracker / ${SEMESTER} / ${SUBJECTS[nf[0].subject].name} · #${nf[0].type}` })
-        }}
+        inUse={(k) => files.some((f) => f.subject === k)}
+        onUpload={uploadFiles}
       />
       <CommandModal
         open={cmd}
@@ -338,24 +413,5 @@ function MyFile() {
         }}
       />
     </>
-  )
-}
-
-function Stat({ icon: Icon, label, tone, live, children }: { icon: typeof FolderOpen; label: string; tone: string; live?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="relative z-10">
-      <div className="flex items-center justify-between">
-        <span className="grid size-9 place-items-center rounded-md" style={{ background: `color-mix(in oklab, var(--mk-${tone}) 14%, transparent)`, color: `var(--mk-${tone})` }}>
-          <Icon className="size-[18px]" />
-        </span>
-        {live && (
-          <span className="flex items-center gap-1.5 text-[10px] font-bold text-mk-teal uppercase">
-            <span className="size-1.5 animate-pulse rounded-full bg-mk-teal" /> Auto-sync
-          </span>
-        )}
-      </div>
-      <p className="mt-4 text-3xl font-bold tracking-tight text-strong">{children}</p>
-      <p className="mt-0.5 text-xs text-subtle">{label}</p>
-    </div>
   )
 }

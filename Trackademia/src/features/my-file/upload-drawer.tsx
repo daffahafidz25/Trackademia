@@ -2,14 +2,19 @@
 
 import { useRef, useState, type DragEvent } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { Check, FileUp, FolderOpen, Sparkles, Trash2, UploadCloud, X } from "lucide-react"
-import { EASE, SUBJECTS, type SubjectKey } from "@/components/shared/primitives"
+import { Check, FileUp, FolderOpen, FolderPlus, Plus, Sparkles, Tag, Trash2, UploadCloud, X } from "lucide-react"
+import { EASE } from "@/components/shared/primitives"
+import { useToast } from "@/components/shared/toast"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
-import { DOC_TYPES, SEMESTER, formatSize, type DocType, type Ext, type FileItem } from "./data"
+import { AddLabelPanel } from "@/components/shared/add-label-panel"
+import { nextTone } from "@/components/shared/courses"
+import { toneVar, useCatalog } from "./catalog"
+import { SEMESTER, formatSize, type DocType, type Ext, type FileItem } from "./data"
 import { FileIcon } from "./file-visuals"
 
-type Pending = { key: string; name: string; ext: Ext; sizeKb: number }
+type Pending = { key: string; name: string; ext: Ext; sizeKb: number; file?: File }
+export type UploadFn = (files: File[], subject: string, type: DocType, onProgress: (pct: number) => void) => Promise<FileItem[]>
 const EXTS: Ext[] = ["pdf", "docx", "pptx", "md", "jpg", "xlsx"]
 const toExt = (n: string): Ext => {
   const e = n.split(".").pop()?.toLowerCase() ?? ""
@@ -26,12 +31,15 @@ const stripExt = (n: string) => n.replace(/\.[^.]+$/, "").replace(/\s+/g, "-")
  * Slide-over upload drawer (WBS: Klasifikasi & Tagging File Mandiri):
  * pilih file → pilih Mata Kuliah → pilih Tipe Dokumen → Upload.
  */
-export function UploadDrawer({ open, onClose, onUploaded }: { open: boolean; onClose: () => void; onUploaded: (files: FileItem[]) => void }) {
+export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean; onClose: () => void; onUpload: UploadFn; inUse: (subject: string) => boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const [files, setFiles] = useState<Pending[]>([])
-  const [subject, setSubject] = useState<SubjectKey>("basdat")
+  const { subjects, types, subjectOf, addSubject, addType, removeSubject, removeType } = useCatalog()
+  const toast = useToast()
+  const [subject, setSubject] = useState<string>("basdat")
   const [type, setType] = useState<DocType>("Materi")
+  const [adding, setAdding] = useState<null | "subject" | "type">(null)
   const [drag, setDrag] = useState(false)
   const [phase, setPhase] = useState<"idle" | "uploading" | "done">("idle")
   const [progress, setProgress] = useState<Record<string, number>>({})
@@ -40,6 +48,7 @@ export function UploadDrawer({ open, onClose, onUploaded }: { open: boolean; onC
     setFiles([])
     setPhase("idle")
     setProgress({})
+    setAdding(null)
   }
   const close = () => {
     if (phase === "uploading") return
@@ -50,7 +59,7 @@ export function UploadDrawer({ open, onClose, onUploaded }: { open: boolean; onC
 
   const add = (list: FileList | null) => {
     if (!list) return
-    const next = Array.from(list).map((f, i) => ({ key: f.name + f.size + i + Date.now(), name: stripExt(f.name), ext: toExt(f.name), sizeKb: Math.max(1, Math.round(f.size / 1024)) }))
+    const next = Array.from(list).map((f, i) => ({ key: f.name + f.size + i + Date.now(), name: stripExt(f.name), ext: toExt(f.name), sizeKb: Math.max(1, Math.round(f.size / 1024)), file: f }))
     setFiles((s) => [...s, ...next].slice(0, 6))
   }
   const onDrop = (e: DragEvent) => {
@@ -64,45 +73,28 @@ export function UploadDrawer({ open, onClose, onUploaded }: { open: boolean; onC
       { key: "s2", name: "Catatan-Kelas-Indexing", ext: "md", sizeKb: 32 },
     ])
 
-  const upload = () => {
+  const upload = async () => {
     if (!files.length) return
     setPhase("uploading")
-    const start = performance.now()
-    const dur = files.map((_, i) => 1300 + i * 450)
-    const tick = () => {
-      const t = performance.now() - start
-      const p: Record<string, number> = {}
-      files.forEach((f, i) => (p[f.key] = Math.min(100, Math.round((1 - Math.pow(1 - Math.min(t / dur[i], 1), 3)) * 100))))
-      setProgress(p)
-      if (t < Math.max(...dur)) requestAnimationFrame(tick)
-      else {
-        setPhase("done")
-        const ts = 200 + Math.random()
-        onUploaded(
-          files.map((f, i) => ({
-            id: "u" + f.key,
-            name: f.name,
-            ext: f.ext,
-            subject,
-            type,
-            sizeKb: f.sizeKb,
-            updated: "Baru saja",
-            ts: ts + i,
-            pages: f.ext === "jpg" ? 1 : 3 + (f.sizeKb % 20),
-            source: { kind: "upload" as const },
-            fresh: true,
-          }))
-        )
-        setTimeout(() => {
-          onClose()
-          setTimeout(reset, 400)
-        }, 1100)
-      }
+    // "Pakai contoh file" has no real bytes — send a small placeholder so the flow still works end-to-end
+    const blobs = files.map((f) => f.file ?? new File([`Contoh file Trackademia: ${f.name}`], `${f.name}.${f.ext}`, { type: "text/plain" }))
+    const show = (pct: number) => setProgress(Object.fromEntries(files.map((f, i) => [f.key, pct >= 100 ? 100 : Math.round(pct * (1 - i * 0.06))])))
+    try {
+      await onUpload(blobs, subject, type, show)
+      setProgress(Object.fromEntries(files.map((f) => [f.key, 100])))
+      setPhase("done")
+      setTimeout(() => {
+        onClose()
+        setTimeout(reset, 400)
+      }, 1100)
+    } catch (e) {
+      setPhase("idle")
+      setProgress({})
+      toast({ tone: "info", title: "Upload gagal", desc: e instanceof Error ? e.message : "Coba lagi." })
     }
-    requestAnimationFrame(tick)
   }
 
-  const path = ["Academic Tracker", SEMESTER, SUBJECTS[subject].name]
+  const path = ["Academic Tracker", SEMESTER, subjectOf(subject).name]
 
   return (
     <AnimatePresence>
@@ -200,39 +192,134 @@ export function UploadDrawer({ open, onClose, onUploaded }: { open: boolean; onC
               {/* 2. matkul */}
               <motion.section variants={step}>
                 <StepLabel n={2} label="Mata kuliah" />
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Mata kuliah">
-                  {(Object.keys(SUBJECTS) as SubjectKey[]).map((k) => {
-                    const s = SUBJECTS[k]
-                    const on = subject === k
-                    return (
-                      <motion.button
-                        key={k}
-                        role="radio"
-                        aria-checked={on}
-                        whileTap={{ scale: 0.95 }}
-                        onClick={() => setSubject(k)}
-                        className={cn("relative flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs font-semibold transition-colors", on ? "text-strong" : "border-line text-body hover:text-strong")}
-                        style={on ? { borderColor: s.color, background: `color-mix(in oklab, ${s.color} 12%, transparent)` } : undefined}
-                      >
-                        <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
-                        <span className="truncate">{s.name}</span>
-                      </motion.button>
-                    )
-                  })}
-                </div>
+                <motion.div layout className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Mata kuliah">
+                  <AnimatePresence initial={false}>
+                    {subjects.map((s) => {
+                      const on = subject === s.key
+                      const removable = s.custom && !inUse(s.key)
+                      return (
+                        <motion.div key={s.key} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} className="relative">
+                          <motion.button
+                            role="radio"
+                            aria-checked={on}
+                            whileTap={{ scale: 0.95 }}
+                            onClick={() => setSubject(s.key)}
+                            className={cn("relative flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs font-semibold transition-colors", on ? "text-strong" : "border-line text-body hover:text-strong", removable && "pr-7")}
+                            style={on ? { borderColor: s.color, background: `color-mix(in oklab, ${s.color} 12%, transparent)` } : undefined}
+                          >
+                            <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
+                            <span className="truncate" title={s.name}>
+                              {s.name}
+                            </span>
+                          </motion.button>
+                          {removable && (
+                            <button
+                              onClick={() => {
+                                removeSubject(s.key)
+                                if (on) setSubject("basdat")
+                                toast({ tone: "info", title: "Mata kuliah dihapus", desc: `“${s.name}” dihapus dari daftar.` })
+                              }}
+                              aria-label={`Hapus mata kuliah ${s.name}`}
+                              className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-pill text-subtle opacity-70 transition hover:bg-mk-rose/15 hover:text-mk-rose hover:opacity-100"
+                            >
+                              <X className="size-3" />
+                            </button>
+                          )}
+                        </motion.div>
+                      )
+                    })}
+                  </AnimatePresence>
+                  {adding !== "subject" && (
+                    <motion.button
+                      layout
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() => setAdding("subject")}
+                      className="flex items-center justify-center gap-1.5 rounded-md border border-dashed border-brand/40 px-2.5 py-2 text-xs font-semibold text-brand transition-colors hover:border-brand hover:bg-brand-soft dark:border-glow/40 dark:text-glow"
+                    >
+                      <Plus className="size-3.5" /> Matkul baru
+                    </motion.button>
+                  )}
+                </motion.div>
+                <AnimatePresence initial={false}>
+                  {adding === "subject" && (
+                    <AddLabelPanel
+                      key="add-subject"
+                      icon={FolderPlus}
+                      title="Tambah mata kuliah"
+                      hint="Folder baru otomatis dibuat di Google Drive."
+                      placeholder="mis. Sistem Operasi"
+                      defaultTone={nextTone(subjects.map((s) => s.color))}
+                      onCancel={() => setAdding(null)}
+                      onSubmit={(name, tone) => {
+                        const r = addSubject(name, tone)
+                        if (r.ok) {
+                          setSubject(r.value)
+                          setAdding(null)
+                          toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `Folder “${name.trim()}” dibuat di Academic Tracker / ${SEMESTER}.` })
+                        }
+                        return r
+                      }}
+                    />
+                  )}
+                </AnimatePresence>
               </motion.section>
 
               {/* 3. tipe */}
               <motion.section variants={step}>
                 <StepLabel n={3} label="Tipe dokumen" />
-                <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="Tipe dokumen">
-                  {DOC_TYPES.map((t) => (
-                    <button key={t} role="radio" aria-checked={type === t} onClick={() => setType(t)} className={cn("relative flex-1 rounded-md px-2.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors", type === t ? "text-white" : "text-body hover:text-strong")}>
-                      {type === t && <motion.span layoutId="upload-type" className="absolute inset-0 rounded-md bg-brand" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
-                      <span className="relative">{t}</span>
-                    </button>
-                  ))}
-                </div>
+                <motion.div layout className="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="Tipe dokumen">
+                  {types.map((t) => {
+                    const on = type === t.name
+                    return (
+                      <motion.div key={t.name} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="relative flex flex-1">
+                        <button role="radio" aria-checked={on} onClick={() => setType(t.name)} className={cn("relative flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors", on ? "text-white" : "text-body hover:text-strong", t.custom && "pr-6")}>
+                          {on && <motion.span layoutId="upload-type" className="absolute inset-0 rounded-md bg-brand" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
+                          {t.custom && <span className="relative size-1.5 rounded-full" style={{ background: on ? "white" : toneVar(t.tone) }} />}
+                          <span className="relative">{t.name}</span>
+                        </button>
+                        {t.custom && (
+                          <button
+                            onClick={() => {
+                              removeType(t.name)
+                              if (on) setType("Materi")
+                            }}
+                            aria-label={`Hapus tipe ${t.name}`}
+                            className={cn("absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-pill transition", on ? "text-white/80 hover:bg-white/20 hover:text-white" : "text-subtle hover:bg-mk-rose/15 hover:text-mk-rose")}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        )}
+                      </motion.div>
+                    )
+                  })}
+                  {adding !== "type" && (
+                    <motion.button layout whileTap={{ scale: 0.95 }} onClick={() => setAdding("type")} className="flex flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-brand/40 px-2.5 py-2 text-xs font-semibold whitespace-nowrap text-brand hover:bg-brand-soft dark:border-glow/40 dark:text-glow">
+                      <Plus className="size-3.5" /> Tipe baru
+                    </motion.button>
+                  )}
+                </motion.div>
+                <AnimatePresence initial={false}>
+                  {adding === "type" && (
+                    <AddLabelPanel
+                      key="add-type"
+                      icon={Tag}
+                      title="Tambah tipe dokumen"
+                      hint="Muncul sebagai tab filter & tag di My File."
+                      placeholder="mis. Tugas Besar, Praktikum"
+                      defaultTone={nextTone(types.map((t) => t.tone))}
+                      onCancel={() => setAdding(null)}
+                      onSubmit={(name, tone) => {
+                        const r = addType(name, tone)
+                        if (r.ok) {
+                          setType(r.value)
+                          setAdding(null)
+                          toast({ tone: "success", title: "Tipe dokumen ditambahkan", desc: `Tag #${r.value} siap dipakai.` })
+                        }
+                        return r
+                      }}
+                    />
+                  )}
+                </AnimatePresence>
               </motion.section>
 
               {/* destination */}

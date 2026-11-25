@@ -16,20 +16,23 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import Link from "next/link"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
 import { EASE, Logo, LogoMark, IntroProvider, useIntro } from "@/components/shared/primitives"
 import { MiniPlayer } from "@/features/focus-timer/mini-player"
 import { ToastProvider, useToast } from "@/components/shared/toast"
+import { CoursesProvider } from "@/components/shared/courses"
+import { BackendProvider } from "@/components/shared/backend"
 
 export const COMMAND_EVENT = "trackademia:command"
 
-type NavItem = { key: string; label: string; short?: string; icon: LucideIcon; badge?: string }
+type NavItem = { key: string; label: string; short?: string; icon: LucideIcon; badge?: string; href?: string }
 const NAV: NavItem[] = [
   { key: "dashboard", label: "Dashboard", short: "Beranda", icon: LayoutDashboard },
   { key: "tugas", label: "Tugas", icon: ListTodo, badge: "7" },
-  { key: "jadwal", label: "Jadwal Kuliah", short: "Jadwal", icon: CalendarDays },
-  { key: "my-file", label: "My File", short: "File", icon: FolderOpen },
+  { key: "jadwal", label: "Jadwal Kuliah", short: "Jadwal", icon: CalendarDays, href: "/jadwal" },
+  { key: "my-file", label: "My File", short: "File", icon: FolderOpen, href: "/my-file" },
   { key: "focus", label: "Focus Timer", short: "Fokus", icon: Timer },
   { key: "wrapped", label: "Semester Wrapped", icon: Sparkles },
 ]
@@ -69,7 +72,7 @@ function AppIntro() {
       animate={phase === "exit" ? { clipPath: "circle(0% at 50% 50%)" } : { clipPath: "circle(150% at 50% 50%)" }}
       transition={{ duration: 0.85, ease: [0.76, 0, 0.24, 1] }}
       role="status"
-      aria-label="Menyiapkan My File"
+      aria-label="Menyiapkan Trackademia"
     >
       <div aria-hidden className="absolute size-[36rem] rounded-full opacity-50 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 50%, transparent), transparent)" }} />
       <motion.div className="relative flex flex-col items-center gap-5" animate={phase === "exit" ? { scale: 0.9, opacity: 0 } : {}} transition={{ duration: 0.4 }}>
@@ -215,7 +218,7 @@ function BottomNav({ active, onNav }: { active: string; onNav: (n: NavItem) => v
 }
 
 /* ───────────────────────────── Topbar ───────────────────────────── */
-export function Topbar({ crumbs }: { crumbs: string[] }) {
+export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: string[]; search?: string }) {
   const { ready } = useIntro()
   const { scrollY } = useScroll()
   const [hidden, setHidden] = useState(false)
@@ -255,10 +258,10 @@ export function Topbar({ crumbs }: { crumbs: string[] }) {
             whileTap={{ scale: 0.97 }}
             onClick={() => window.dispatchEvent(new Event(COMMAND_EVENT))}
             className="flex h-10 items-center gap-2.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] pr-2 pl-3.5 text-sm text-subtle transition-colors hover:border-brand/40 sm:w-72"
-            aria-label="Cari file (Ctrl+K)"
+            aria-label={`${search.replace("…", "")} (Ctrl+K)`}
           >
             <Search className="size-4" />
-            <span className="hidden flex-1 text-left sm:block">Cari file, matkul…</span>
+            <span className="hidden flex-1 text-left sm:block">{search}</span>
             <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body sm:block">Ctrl K</kbd>
           </motion.button>
           <motion.button
@@ -278,12 +281,23 @@ export function Topbar({ crumbs }: { crumbs: string[] }) {
 }
 
 /* ───────────────────────────── Shell ───────────────────────────── */
-function ShellInner({ children, active }: { children: ReactNode; active: string }) {
+function ShellInner({ children }: { children: ReactNode }) {
   const toast = useToast()
   const { ready } = useIntro()
+  const router = useRouter()
+  const pathname = usePathname()
+  const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? ""
+  // shell persists across routes, so reset scroll ourselves when the page changes
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" })
+  }, [pathname])
   const onNav = (n: NavItem) => {
     if (n.key === active) return
-    toast({ tone: "info", title: `${n.label} sedang dibangun`, desc: "Untuk demo ini, halaman yang aktif baru My File. Mini-player timer tetap jalan di semua halaman." })
+    if (n.href) {
+      router.push(n.href)
+      return
+    }
+    toast({ tone: "info", title: `${n.label} sedang dibangun`, desc: "Untuk demo ini, halaman yang aktif baru Jadwal Kuliah & My File. Mini-player timer tetap jalan di semua halaman." })
   }
   return (
     <>
@@ -301,11 +315,16 @@ function ShellInner({ children, active }: { children: ReactNode; active: string 
   )
 }
 
-export function AppShell({ children, active }: { children: ReactNode; active: string }) {
+/** Persistent shell for all signed-in routes — mounted once in `app/(app)/layout.tsx`. */
+export function AppShell({ children }: { children: ReactNode }) {
   return (
     <IntroProvider>
       <ToastProvider>
-        <ShellInner active={active}>{children}</ShellInner>
+        <BackendProvider>
+          <CoursesProvider>
+            <ShellInner>{children}</ShellInner>
+          </CoursesProvider>
+        </BackendProvider>
       </ToastProvider>
     </IntroProvider>
   )

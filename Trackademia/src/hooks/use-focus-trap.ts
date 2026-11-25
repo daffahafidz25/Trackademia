@@ -25,6 +25,8 @@ export function useFocusTrap(active: boolean, ref: RefObject<HTMLElement | null>
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // an inner control (e.g. inline add form) already handled Esc — don't also close the dialog
+        if (e.defaultPrevented) return
         e.preventDefault()
         closeRef.current()
         return

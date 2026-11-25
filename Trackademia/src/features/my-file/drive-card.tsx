@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { ChevronRight, Folder, FolderOpen, HardDrive, RefreshCw, Unplug } from "lucide-react"
-import { EASE, SUBJECTS, type SubjectKey } from "@/components/shared/primitives"
+import { EASE } from "@/components/shared/primitives"
+import { useCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { OLD_SEMESTERS, SEMESTER, type FileItem } from "./data"
 
@@ -16,14 +17,14 @@ export function DriveCard({
   onDisconnect,
 }: {
   files: FileItem[]
-  subject: SubjectKey | "all"
-  onSubject: (s: SubjectKey | "all") => void
+  subject: string | "all"
+  onSubject: (s: string | "all") => void
   onSync: () => void
   onDisconnect: () => void
 }) {
   const [openSem, setOpenSem] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
-  const subjects = Object.keys(SUBJECTS) as SubjectKey[]
+  const { subjects } = useCatalog()
 
   const sync = () => {
     if (syncing) return
@@ -75,8 +76,8 @@ export function DriveCard({
           <span className="num ml-auto text-[11px] font-normal text-subtle">{files.length}</span>
         </div>
         <motion.ul initial="hidden" animate="show" variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05, delayChildren: 0.2 } } }} className="relative ml-[1.35rem] border-l border-line pl-1.5">
-          {subjects.map((k) => {
-            const s = SUBJECTS[k]
+          {subjects.map((s) => {
+            const k = s.key
             const count = files.filter((f) => f.subject === k).length
             const active = subject === k
             return (

@@ -2,29 +2,29 @@
 
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { ArrowDownWideNarrow, Eye, FilterX, LayoutGrid, Link2, List, Search, SearchX } from "lucide-react"
-import { SUBJECTS, SubjectChip, type SubjectKey } from "@/components/shared/primitives"
+import { CourseChip, useCatalog, type Course } from "./catalog"
 import { cn } from "@/lib/utils"
-import { DOC_TYPES, formatSize, type DocType, type FileItem } from "./data"
+import { formatSize, type DocType, type FileItem } from "./data"
 import { FileIcon, PaperThumb, TypeBadge, prettyName } from "./file-visuals"
 
 export type Filters = {
   q: string
   type: DocType | "Semua"
-  subject: SubjectKey | "all"
+  subject: string | "all"
   onlyTask: boolean
   sort: "baru" | "nama" | "ukuran"
   view: "list" | "grid"
 }
 export const DEFAULT_FILTERS: Filters = { q: "", type: "Semua", subject: "all", onlyTask: false, sort: "baru", view: "list" }
 
-export function applyFilters(files: FileItem[], f: Filters) {
+export function applyFilters(files: FileItem[], f: Filters, subjectOf: (k: string) => Course) {
   const q = f.q.trim().toLowerCase()
   const list = files.filter(
     (x) =>
       (f.type === "Semua" || x.type === f.type) &&
       (f.subject === "all" || x.subject === f.subject) &&
       (!f.onlyTask || x.source.kind === "tugas") &&
-      (!q || prettyName(x.name).toLowerCase().includes(q) || SUBJECTS[x.subject].name.toLowerCase().includes(q))
+      (!q || prettyName(x.name).toLowerCase().includes(q) || subjectOf(x.subject).name.toLowerCase().includes(q))
   )
   if (f.sort === "baru") list.sort((a, b) => b.ts - a.ts)
   if (f.sort === "nama") list.sort((a, b) => a.name.localeCompare(b.name))
@@ -36,7 +36,7 @@ export function applyFilters(files: FileItem[], f: Filters) {
 export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: Filters; set: (p: Partial<Filters>) => void }) {
   const counts = (t: DocType | "Semua") =>
     files.filter((x) => (t === "Semua" || x.type === t) && (filters.subject === "all" || x.subject === filters.subject)).length
-  const subjects = Object.keys(SUBJECTS) as SubjectKey[]
+  const { subjects, types } = useCatalog()
   const dirty = filters.q || filters.type !== "Semua" || filters.subject !== "all" || filters.onlyTask
 
   return (
@@ -80,7 +80,7 @@ export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: F
 
       {/* type tabs */}
       <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Tipe dokumen">
-        {(["Semua", ...DOC_TYPES] as const).map((t) => {
+        {["Semua", ...types.map((x) => x.name)].map((t) => {
           const on = filters.type === t
           return (
             <motion.button key={t} role="tab" aria-selected={on} whileTap={{ scale: 0.95 }} onClick={() => set({ type: t })} className={cn("relative flex shrink-0 items-center gap-2 rounded-pill px-4 py-2 text-[13px] font-semibold transition-colors", on ? "text-white" : "text-body hover:text-strong")}>
@@ -98,8 +98,8 @@ export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: F
           <button onClick={() => set({ subject: "all" })} className={cn("shrink-0 rounded-pill border px-3 py-1 text-xs font-semibold transition-colors", filters.subject === "all" ? "border-brand bg-brand-soft text-strong" : "border-line text-body hover:text-strong")}>
             Semua matkul
           </button>
-          {subjects.map((k) => {
-            const s = SUBJECTS[k]
+          {subjects.map((s) => {
+            const k = s.key
             const on = filters.subject === k
             return (
               <motion.button key={k} whileTap={{ scale: 0.94 }} onClick={() => set({ subject: on ? "all" : k })} className={cn("flex shrink-0 items-center gap-1.5 rounded-pill border px-3 py-1 text-xs font-semibold transition-colors", on ? "text-strong" : "border-line text-body hover:text-strong")} style={on ? { borderColor: s.color, background: `color-mix(in oklab, ${s.color} 14%, transparent)` } : undefined}>
@@ -217,7 +217,7 @@ function Row({ file, selected, onSelect }: { file: FileItem; selected: boolean; 
             <AnimatePresence>{file.fresh && <FreshBadge />}</AnimatePresence>
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
-            <SubjectChip s={file.subject} className="lg:hidden" />
+            <CourseChip s={file.subject} className="lg:hidden" />
             <TypeBadge type={file.type} className="lg:hidden" />
             <SourceTag file={file} />
             {file.source.kind === "upload" && <span className="hidden text-[11px] text-subtle lg:inline">{file.pages} halaman</span>}
@@ -225,7 +225,7 @@ function Row({ file, selected, onSelect }: { file: FileItem; selected: boolean; 
         </span>
       </span>
       <span className="hidden lg:block">
-        <SubjectChip s={file.subject} />
+        <CourseChip s={file.subject} />
       </span>
       <span className="hidden lg:block">
         <TypeBadge type={file.type} />
@@ -260,7 +260,7 @@ function Card({ file, selected, onSelect }: { file: FileItem; selected: boolean;
           <span className="num ml-auto text-[10px] text-subtle">{formatSize(file.sizeKb)}</span>
         </div>
         <div className="mt-1.5 flex items-center gap-1.5">
-          <SubjectChip s={file.subject} />
+          <CourseChip s={file.subject} />
           {file.source.kind === "tugas" && <Link2 className="size-3.5 text-mk-sky" aria-label="Lampiran tugas" />}
         </div>
       </div>

@@ -2,9 +2,9 @@
 
 import { motion } from "motion/react"
 import { FileSpreadsheet, FileText, FileType2, Image as ImageIcon, NotebookPen, Presentation, type LucideIcon } from "lucide-react"
-import { SUBJECTS } from "@/components/shared/primitives"
 import { cn } from "@/lib/utils"
-import { TYPE_TONE, type DocType, type Ext, type FileItem } from "./data"
+import { useCatalog } from "./catalog"
+import { type DocType, type Ext, type FileItem } from "./data"
 
 const EXT: Record<Ext, { icon: LucideIcon; tone: string; label: string }> = {
   pdf: { icon: FileText, tone: "rose", label: "PDF" },
@@ -29,7 +29,7 @@ export function FileIcon({ ext, className }: { ext: Ext; className?: string }) {
 export const extLabel = (e: Ext) => EXT[e].label
 
 export function TypeBadge({ type, className }: { type: DocType; className?: string }) {
-  const tone = TYPE_TONE[type]
+  const tone = useCatalog().toneOf(type)
   return (
     <span
       className={cn("inline-flex items-center rounded-[6px] px-1.5 py-0.5 text-[10px] font-bold tracking-wide whitespace-nowrap uppercase", className)}
@@ -67,9 +67,10 @@ function Lines({ seed, n, className }: { seed: string; n: number; className?: st
 
 /** A mock "rendered page" for the in-place preview (WBS: Preview Dokumen). */
 export function DocPaper({ file, page, compact = false }: { file: FileItem; page: number; compact?: boolean }) {
-  const subj = SUBJECTS[file.subject]
+  const { subjectOf, toneOf } = useCatalog()
+  const subj = subjectOf(file.subject)
   const seed = file.id + page
-  const tone = TYPE_TONE[file.type]
+  const tone = toneOf(file.type)
   const accent = `var(--mk-${tone})`
 
   if (file.ext === "jpg") {

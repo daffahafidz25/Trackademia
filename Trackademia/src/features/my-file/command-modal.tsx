@@ -3,13 +3,13 @@
 import { useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { CornerDownLeft, FolderOpen, Search } from "lucide-react"
-import { SUBJECTS, type SubjectKey } from "@/components/shared/primitives"
+import { useCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import type { FileItem } from "./data"
 import { FileIcon, TypeBadge, prettyName } from "./file-visuals"
 
-type Result = { kind: "file"; file: FileItem } | { kind: "subject"; key: SubjectKey; count: number }
+type Result = { kind: "file"; file: FileItem } | { kind: "subject"; key: string; count: number }
 
 /** Command Modal (Design Brief §1.3) — search across files & subject folders without leaving the page. */
 export function CommandModal({
@@ -23,7 +23,7 @@ export function CommandModal({
   onClose: () => void
   files: FileItem[]
   onPickFile: (f: FileItem) => void
-  onPickSubject: (s: SubjectKey) => void
+  onPickSubject: (s: string) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [q, setQ] = useState("")
@@ -34,19 +34,20 @@ export function CommandModal({
     setIdx(0)
   }
   useFocusTrap(open, ref, close)
+  const { subjects, subjectOf } = useCatalog()
 
   const results = useMemo<Result[]>(() => {
     const term = q.trim().toLowerCase()
-    const subj = (Object.keys(SUBJECTS) as SubjectKey[])
-      .filter((k) => !term || SUBJECTS[k].name.toLowerCase().includes(term))
-      .map((k) => ({ kind: "subject" as const, key: k, count: files.filter((f) => f.subject === k).length }))
+    const subj = subjects
+      .filter((s) => !term || s.name.toLowerCase().includes(term))
+      .map((s) => ({ kind: "subject" as const, key: s.key, count: files.filter((f) => f.subject === s.key).length }))
     const fs = files
-      .filter((f) => !term || prettyName(f.name).toLowerCase().includes(term) || f.type.toLowerCase().includes(term) || SUBJECTS[f.subject].name.toLowerCase().includes(term))
+      .filter((f) => !term || prettyName(f.name).toLowerCase().includes(term) || f.type.toLowerCase().includes(term) || subjectOf(f.subject).name.toLowerCase().includes(term))
       .sort((a, b) => b.ts - a.ts)
       .slice(0, 7)
       .map((file) => ({ kind: "file" as const, file }))
     return [...fs, ...subj.slice(0, term ? 4 : 3)]
-  }, [q, files])
+  }, [q, files, subjects, subjectOf])
 
   const choose = (r: Result) => {
     if (r.kind === "file") onPickFile(r.file)
@@ -110,16 +111,16 @@ export function CommandModal({
                           <FileIcon ext={r.file.ext} className="relative size-9" />
                           <span className="relative min-w-0 flex-1">
                             <span className="block truncate text-sm font-semibold">{prettyName(r.file.name)}</span>
-                            <span className="block truncate text-[11px] text-subtle">{SUBJECTS[r.file.subject].name}</span>
+                            <span className="block truncate text-[11px] text-subtle">{subjectOf(r.file.subject).name}</span>
                           </span>
                           <TypeBadge type={r.file.type} className="relative" />
                         </>
                       ) : (
                         <>
-                          <span className="relative grid size-9 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${SUBJECTS[r.key].color} 14%, transparent)` }}>
-                            <FolderOpen className="size-4" style={{ color: SUBJECTS[r.key].color }} />
+                          <span className="relative grid size-9 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${subjectOf(r.key).color} 14%, transparent)` }}>
+                            <FolderOpen className="size-4" style={{ color: subjectOf(r.key).color }} />
                           </span>
-                          <span className="relative flex-1 text-sm font-semibold">{SUBJECTS[r.key].name}</span>
+                          <span className="relative flex-1 text-sm font-semibold">{subjectOf(r.key).name}</span>
                           <span className="num relative text-[11px] text-subtle">{r.count} file</span>
                         </>
                       )}
