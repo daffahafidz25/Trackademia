@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -52,6 +53,30 @@ class Settings:
     cookie_secure: bool = os.getenv("COOKIE_SECURE", "0") == "1"
     #: 1 = request tanpa login dianggap akun demo (mode dev lama); set 0 di production
     allow_demo_user: bool = os.getenv("ALLOW_DEMO_USER", "1") == "1"
+
+    # ── Semester (dipakai jadwal, ekspor .ics, dan Google Calendar) ──
+    #: Senin minggu ke-1 perkuliahan
+    semester_start: date = date.fromisoformat(os.getenv("SEMESTER_START", "2026-08-24"))
+    semester_weeks: int = int(os.getenv("SEMESTER_WEEKS", "16"))
+
+    # ── Google Drive & Calendar (OAuth 2.0) ──
+    #: dari Google Cloud Console → Credentials → OAuth client ID (Web application)
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    #: harus didaftarkan PERSIS sama di "Authorized redirect URIs"
+    google_redirect_uri: str = os.getenv("GOOGLE_REDIRECT_URI", "")
+    #: drive.file = hanya file/folder yang dibuat Trackademia (tidak bisa membaca isi Drive lain)
+    google_drive_scope: str = os.getenv("GOOGLE_DRIVE_SCOPE", "https://www.googleapis.com/auth/drive.file")
+    #: calendar.app.created = hanya kalender yang dibuat Trackademia (kalender pribadi tidak disentuh)
+    google_calendar_scope: str = os.getenv("GOOGLE_CALENDAR_SCOPE", "https://www.googleapis.com/auth/calendar.app.created")
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def google_callback_url(self) -> str:
+        return self.google_redirect_uri or f"{self.backend_url}/api/google/callback"
 
 
 settings = Settings()

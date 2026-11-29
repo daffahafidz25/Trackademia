@@ -1,7 +1,7 @@
 "use client"
 
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
-import { ArrowDownWideNarrow, Eye, FilterX, LayoutGrid, Link2, List, Search, SearchX } from "lucide-react"
+import { ArrowDownWideNarrow, Eye, FilterX, LayoutGrid, Link2, List, Search, SearchX, Trash2 } from "lucide-react"
 import { CourseChip, useCatalog, type Course } from "./catalog"
 import { cn } from "@/lib/utils"
 import { formatSize, type DocType, type FileItem } from "./data"
@@ -128,7 +128,21 @@ export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: F
 }
 
 /* ───────────────────────────── Results ───────────────────────────── */
-export function FileResults({ list, view, selected, onSelect, onReset }: { list: FileItem[]; view: Filters["view"]; selected: string | null; onSelect: (f: FileItem) => void; onReset: () => void }) {
+export function FileResults({
+  list,
+  view,
+  selected,
+  onSelect,
+  onReset,
+  onDelete,
+}: {
+  list: FileItem[]
+  view: Filters["view"]
+  selected: string | null
+  onSelect: (f: FileItem) => void
+  onReset: () => void
+  onDelete: (f: FileItem) => void
+}) {
   if (!list.length) {
     return (
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="surface grid place-items-center rounded-xl px-6 py-16 text-center">
@@ -148,7 +162,7 @@ export function FileResults({ list, view, selected, onSelect, onReset }: { list:
     <LayoutGroup>
       {view === "list" ? (
         <div className="surface overflow-hidden rounded-xl">
-          <div className="hidden grid-cols-[minmax(0,1fr)_116px_92px_68px_84px] gap-4 border-b border-line px-5 py-3 text-[11px] font-bold tracking-wider text-subtle uppercase lg:grid">
+          <div className="hidden grid-cols-[minmax(0,1fr)_116px_92px_68px_84px] gap-4 border-b border-line py-3 pr-14 pl-5 text-[11px] font-bold tracking-wider text-subtle uppercase lg:grid">
             <span>Nama</span>
             <span>Mata kuliah</span>
             <span>Tipe</span>
@@ -166,7 +180,7 @@ export function FileResults({ list, view, selected, onSelect, onReset }: { list:
                   exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15 } }}
                   transition={{ type: "spring", stiffness: 380, damping: 34, delay: Math.min(i, 10) * 0.025 }}
                 >
-                  <Row file={f} selected={selected === f.id} onSelect={onSelect} />
+                  <Row file={f} selected={selected === f.id} onSelect={onSelect} onDelete={onDelete} />
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -177,7 +191,7 @@ export function FileResults({ list, view, selected, onSelect, onReset }: { list:
           <AnimatePresence mode="popLayout" initial={false}>
             {list.map((f, i) => (
               <motion.li key={f.id} layout initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ type: "spring", stiffness: 380, damping: 32, delay: Math.min(i, 10) * 0.03 }}>
-                <Card file={f} selected={selected === f.id} onSelect={onSelect} />
+                <Card file={f} selected={selected === f.id} onSelect={onSelect} onDelete={onDelete} />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -204,9 +218,29 @@ function FreshBadge() {
   )
 }
 
-function Row({ file, selected, onSelect }: { file: FileItem; selected: boolean; onSelect: (f: FileItem) => void }) {
+function DeleteButton({ file, onDelete, className }: { file: FileItem; onDelete: (f: FileItem) => void; className?: string }) {
   return (
-    <button onClick={() => onSelect(file)} aria-pressed={selected} className={cn("group relative grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-b border-line px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted/70 lg:grid-cols-[minmax(0,1fr)_116px_92px_68px_84px] md:px-5", selected && "bg-brand-soft/70 hover:bg-brand-soft/70")}>
+    <motion.button
+      type="button"
+      whileHover={{ scale: 1.08 }}
+      whileTap={{ scale: 0.88 }}
+      onClick={(e) => {
+        e.stopPropagation()
+        onDelete(file)
+      }}
+      aria-label={`Hapus ${prettyName(file.name)}`}
+      title="Hapus file"
+      className={cn("grid size-8 place-items-center rounded-pill text-subtle transition-colors hover:bg-mk-rose/12 hover:text-mk-rose focus-visible:text-mk-rose", className)}
+    >
+      <Trash2 className="size-4" />
+    </motion.button>
+  )
+}
+
+function Row({ file, selected, onSelect, onDelete }: { file: FileItem; selected: boolean; onSelect: (f: FileItem) => void; onDelete: (f: FileItem) => void }) {
+  return (
+    <div className="group/row relative border-b border-line last:border-b-0">
+    <button onClick={() => onSelect(file)} aria-pressed={selected} className={cn("group relative grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-3 pr-12 pl-4 text-left transition-colors hover:bg-muted/70 lg:grid-cols-[minmax(0,1fr)_116px_92px_68px_84px] md:pr-14 md:pl-5", selected && "bg-brand-soft/70 hover:bg-brand-soft/70")}>
       {selected && <motion.span layoutId="row-selected" className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-brand dark:bg-glow" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
       {file.fresh && <motion.span aria-hidden initial={{ opacity: 0.9 }} animate={{ opacity: 0 }} transition={{ duration: 2.6, delay: 0.4 }} className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,color-mix(in_oklab,var(--brand-glow)_30%,transparent),transparent)]" />}
       <span className="flex min-w-0 items-center gap-3">
@@ -236,11 +270,14 @@ function Row({ file, selected, onSelect }: { file: FileItem; selected: boolean; 
         <Eye className="size-4 text-brand opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100 sm:-translate-x-1 dark:text-glow" />
       </span>
     </button>
+    <DeleteButton file={file} onDelete={onDelete} className="absolute top-1/2 right-2 -translate-y-1/2 md:right-3 lg:opacity-60 lg:group-hover/row:opacity-100 lg:focus-visible:opacity-100" />
+    </div>
   )
 }
 
-function Card({ file, selected, onSelect }: { file: FileItem; selected: boolean; onSelect: (f: FileItem) => void }) {
+function Card({ file, selected, onSelect, onDelete }: { file: FileItem; selected: boolean; onSelect: (f: FileItem) => void; onDelete: (f: FileItem) => void }) {
   return (
+    <div className="group/card relative">
     <motion.button whileHover={{ y: -4 }} whileTap={{ scale: 0.97 }} onClick={() => onSelect(file)} aria-pressed={selected} className={cn("surface group relative block w-full overflow-hidden rounded-lg text-left transition-[border-color,box-shadow]", selected && "border-brand/60 shadow-[var(--shadow-pop)]")}>
       <div className="relative h-36 overflow-hidden bg-[radial-gradient(circle_at_50%_120%,color-mix(in_oklab,var(--brand-glow)_22%,transparent),transparent_70%)] px-2 pt-3">
         <div className="transition-transform duration-500 ease-out group-hover:-translate-y-2 group-hover:scale-[1.04]">
@@ -265,5 +302,7 @@ function Card({ file, selected, onSelect }: { file: FileItem; selected: boolean;
         </div>
       </div>
     </motion.button>
+    <DeleteButton file={file} onDelete={onDelete} className="absolute right-2 bottom-2 bg-[var(--bg-surface-solid)] lg:opacity-0 lg:group-hover/card:opacity-100 lg:focus-visible:opacity-100" />
+    </div>
   )
 }

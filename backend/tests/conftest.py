@@ -27,10 +27,16 @@ def client(tmp_path):
             db.close()
 
     old_upload = settings.upload_dir
+    old_google = (settings.google_client_id, settings.google_client_secret)
     object.__setattr__(settings, "upload_dir", tmp_path / "uploads")
+    # tests never use the real Google credentials from backend/.env (the `google` fixture sets fake ones)
+    object.__setattr__(settings, "google_client_id", "")
+    object.__setattr__(settings, "google_client_secret", "")
     app.dependency_overrides[get_db] = _db
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
     object.__setattr__(settings, "upload_dir", old_upload)
+    object.__setattr__(settings, "google_client_id", old_google[0])
+    object.__setattr__(settings, "google_client_secret", old_google[1])
     engine.dispose()

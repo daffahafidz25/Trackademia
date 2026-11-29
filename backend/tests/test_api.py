@@ -126,3 +126,9 @@ def test_sessions_crud_conflicts_and_ics(client):
 
     assert client.delete(f"/api/sessions/{s['id']}").status_code == 204
     assert client.delete(f"/api/sessions/{s['id']}").status_code == 404
+
+
+def test_timestamps_are_utc_aware(client):
+    """Fresh uploads must not look 7 hours old in the browser (naive SQLite datetimes parsed as local time)."""
+    f = client.post("/api/files", data={"subject": "basdat", "type": "Materi"}, files=[("files", ("a.pdf", b"%PDF", "application/pdf"))]).json()[0]
+    assert f["createdAt"].endswith(("Z", "+00:00"))

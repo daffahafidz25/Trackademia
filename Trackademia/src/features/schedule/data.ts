@@ -26,13 +26,14 @@ export type Session = {
   note?: string
   reminder: Reminder
   synced: boolean
+  /** event exists in Google Calendar (from the API) */
+  gcalLinked?: boolean
   fresh?: boolean
 }
 
 export type Course = { code: string; name: string; sks: number; lecturer: string; klass: string }
 
 /* ───────────────────────────── Semester ───────────────────────────── */
-export const SEMESTER_LABEL = "Semester 3 · Gasal 2026/2027"
 /** Senin minggu pertama perkuliahan (lokal). */
 export const SEMESTER_START = { y: 2026, m: 7, d: 24 }
 export const SEMESTER_WEEKS = 16

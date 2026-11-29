@@ -266,3 +266,20 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* My File — real DOCX preview (docx-preview) fitted to the side panel */
+.docx-host .docx-wrapper {
+  background: transparent;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.docx-host .docx-wrapper > section.docx {
+  margin: 0 !important;
+  padding: 28px 26px !important;
+  width: auto !important;
+  border-radius: 8px;
+  box-shadow: var(--shadow-glass);
+  overflow-wrap: anywhere;
+}

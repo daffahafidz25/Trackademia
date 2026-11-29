@@ -7,15 +7,17 @@ import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CatalogProvider, useCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { useUser } from "@/components/shared/user"
+import { useSemester, useUser } from "@/components/shared/user"
+import { useGoogle } from "@/components/shared/google"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
 import { API_URL, api, uploadForm } from "@/lib/api"
 import { CountUp, Stat } from "@/components/shared/stat"
 import { CommandModal } from "./command-modal"
 import { ConnectModal } from "./connect-modal"
-import { INITIAL_FILES, SEMESTER, SEMESTER_LABEL, SYNCED_LATER, type DocType, type Ext, type FileItem } from "./data"
+import { INITIAL_FILES, SYNCED_LATER, type DocType, type Ext, type FileItem } from "./data"
 import { DriveCard } from "./drive-card"
+import { DeleteDialog, shouldSkipDeleteConfirm } from "./delete-dialog"
 import { DEFAULT_FILTERS, FileResults, Toolbar, applyFilters, type Filters } from "./explorer"
 import { PreviewDrawer, PreviewPanel } from "./preview"
 import { UploadDrawer, type UploadFn } from "./upload-drawer"
@@ -23,7 +25,7 @@ import { prettyName } from "./file-visuals"
 
 const isWide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches
 
-type ApiFile = { id: string; name: string; ext: Ext; subject: string; type: string; sizeKb: number; pages: number; source: { kind: "upload" | "tugas"; task: string | null }; createdAt: string; hasContent: boolean }
+type ApiFile = { id: string; name: string; ext: Ext; subject: string; type: string; sizeKb: number; pages: number; source: { kind: "upload" | "tugas"; task: string | null }; createdAt: string; semester: string; hasContent: boolean; driveLink: string | null; driveStatus: "synced" | "error" | null }
 
 function relTime(iso: string) {
   const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
@@ -47,6 +49,9 @@ const fromApi = (r: ApiFile): FileItem => ({
   ts: new Date(r.createdAt).getTime(),
   source: r.source.kind === "tugas" ? { kind: "tugas", task: r.source.task ?? "Tugas" } : { kind: "upload" },
   hasContent: r.hasContent,
+  semester: r.semester,
+  driveLink: r.driveLink ?? undefined,
+  driveStatus: r.driveStatus ?? undefined,
   recent: Date.now() - new Date(r.createdAt).getTime() < 7 * 864e5,
 })
 
@@ -60,16 +65,21 @@ export function MyFilePage() {
 
 function MyFile() {
   const { user } = useUser()
+  const sem = useSemester()
   const { ready } = useIntro()
   const toast = useToast()
-  const { list: files, setList: setFiles, mutate, online, loaded } = useRemoteList<ApiFile, FileItem>("/api/files", INITIAL_FILES, fromApi, { waitForServer: true })
-  const [connected, setConnected] = useState(true)
+  const { list: files, setList: setFiles, mutate, online, loaded, reload } = useRemoteList<ApiFile, FileItem>("/api/files", INITIAL_FILES, fromApi, { waitForServer: true })
+  const google = useGoogle()
+  // offline demo keeps the old local "connected" toggle; with a backend, Drive status comes from Google
+  const [demoConnected, setDemoConnected] = useState(true)
+  const driveConnected = online ? !!google.status?.drive.connected : demoConnected
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [selected, setSelected] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [upload, setUpload] = useState(false)
   const [cmd, setCmd] = useState(false)
   const [connect, setConnect] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<FileItem | null>(null)
   const explorerRef = useRef<HTMLDivElement>(null)
 
   const set = useCallback((p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p })), [])
@@ -95,29 +105,17 @@ function MyFile() {
     }
   }, [])
 
-  /* WBS: Sinkronisasi Otomatis Lampiran Tugas → My File (live demo).
-     offline: injected into local state; online: posted once to /api/files/attach (what the Tugas feature will
-     call), after which it simply stays in the list */
+  /* WBS: Sinkronisasi Otomatis Lampiran Tugas → My File — offline demo only. With a real backend, attachments
+     arrive from the Tugas feature via POST /api/files/attach, so nothing fake is ever stored in a user's account. */
   const alreadySynced = files.some((f) => f.name === SYNCED_LATER.name)
   useEffect(() => {
-    if (!ready || !connected || !loaded || alreadySynced) return
+    if (online || !ready || !loaded || alreadySynced || !demoConnected) return
     const t1 = setTimeout(() => {
-      const announce = () => toast({ tone: "sync", title: "Lampiran tugas tersinkron", desc: `“${prettyName(SYNCED_LATER.name)}” dari Tugas 3 otomatis masuk ke folder Kalkulus.` })
-      if (!online) {
-        setFiles((fs) => (fs.some((f) => f.id === SYNCED_LATER.id) ? fs : [SYNCED_LATER, ...fs]))
-        announce()
-        return
-      }
-      const { name, ext, subject, type, sizeKb, pages, source } = SYNCED_LATER
-      api<ApiFile>("/api/files/attach", { method: "POST", json: { name, ext, subject, type, sizeKb, pages, task: source.kind === "tugas" ? source.task : "Tugas" } })
-        .then((row) => {
-          setFiles((fs) => [{ ...fromApi(row), fresh: true }, ...fs])
-          announce()
-        })
-        .catch(() => {})
+      setFiles((fs) => (fs.some((f) => f.id === SYNCED_LATER.id) ? fs : [SYNCED_LATER, ...fs]))
+      toast({ tone: "sync", title: "Lampiran tugas tersinkron", desc: `“${prettyName(SYNCED_LATER.name)}” dari Tugas 3 otomatis masuk ke folder Kalkulus.` })
     }, 5200)
     return () => clearTimeout(t1)
-  }, [ready, connected, loaded, alreadySynced, online, setFiles, toast])
+  }, [ready, demoConnected, loaded, alreadySynced, online, setFiles, toast])
 
   /* fade "Baru" badges */
   useEffect(() => {
@@ -165,6 +163,7 @@ function MyFile() {
         ts: stamp + i,
         pages: 1,
         source: { kind: "upload" as const },
+        semester: sem.label,
         fresh: true,
         recent: true,
       }))
@@ -172,9 +171,17 @@ function MyFile() {
     setFiles((fs) => [...items, ...fs])
     setFilters((f) => ({ ...f, q: "", type: "Semua", subject: "all", onlyTask: false, sort: "baru" }))
     setSelected(items[0].id)
-    toast({ tone: "success", title: `${items.length} file tersimpan`, desc: `Academic Tracker / ${SEMESTER} / ${subjectOf(subject).name} · #${type}` })
+    toast({ tone: "success", title: `${items.length} file tersimpan`, desc: `Academic Tracker / ${items[0]?.semester ?? sem.label} / ${subjectOf(subject).name} · #${type}` })
     return items
   }
+  const removeFile = (f: FileItem) => {
+    setPendingDelete(null)
+    if (selected === f.id) setSelected(null)
+    mutate((fs) => fs.filter((x) => x.id !== f.id), () => api(`/api/files/${f.id}`, { method: "DELETE" }))
+    const inDrive = !!f.driveLink || (driveConnected && !!f.hasContent)
+    toast({ tone: "info", title: "File dihapus", desc: `“${prettyName(f.name)}” dihapus${inDrive ? " — salinan di Google Drive dipindah ke Sampah Drive." : "."}` })
+  }
+  const askDelete = (f: FileItem) => (shouldSkipDeleteConfirm() ? removeFile(f) : setPendingDelete(f))
   const onAction = (label: string) => {
     if (label.startsWith("Mengunduh") && current) {
       if (online && current.hasContent) {
@@ -185,6 +192,20 @@ function MyFile() {
       }
       toast({ tone: "info", title: "Belum ada isi file", desc: "Ini file contoh (demo). Upload file asli untuk bisa diunduh." })
       return
+    }
+    if (label.startsWith("Membuka di Google Drive") && current) {
+      if (current.driveLink) {
+        window.open(current.driveLink, "_blank", "noopener,noreferrer")
+        return
+      }
+      if (online && !driveConnected) {
+        toast({ tone: "info", title: "Google Drive belum terhubung", desc: "Hubungkan Drive di kartu Google Drive supaya file tersalin otomatis." })
+        return
+      }
+      if (online) {
+        toast({ tone: "info", title: "Belum ada di Drive", desc: current.hasContent ? "Klik Sinkron ulang di kartu Google Drive untuk menyalin file ini." : "Ini file contoh (demo) tanpa isi, jadi tidak disalin ke Drive." })
+        return
+      }
     }
     toast({ tone: "info", title: label, desc: "Aksi demo — tersambung ke Google Drive API di versi penuh." })
   }
@@ -199,16 +220,16 @@ function MyFile() {
 
   return (
     <>
-      <Topbar crumbs={["Academic Tracker", SEMESTER, "My File"]} />
+      <Topbar crumbs={["Academic Tracker", sem.label, "My File"]} />
 
       {/* ─────────── Header (ringkas) ─────────── */}
       <PageHeader
-        eyebrow={SEMESTER_LABEL}
+        eyebrow={sem.eyebrow}
         title="My File"
         accent="rapi otomatis."
         subtitle={
           <>
-            Hai {user.name.split(" ")[0]} · <span className="num">{files.length} file</span> · {connected ? "tersinkron dengan Google Drive" : "Google Drive belum terhubung"}
+            Hai {user.name.split(" ")[0]} · <span className="num">{files.length} file</span> · {driveConnected ? "tersinkron dengan Google Drive" : "Google Drive belum terhubung"}
           </>
         }
         actions={
@@ -217,7 +238,7 @@ function MyFile() {
               <Search className="size-4" /> <span className="hidden sm:inline">Cari cepat</span>
               <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body lg:block">Ctrl K</kbd>
             </HeaderSecondary>
-            <HeaderPrimary disabled={!connected} onClick={() => setUpload(true)}>
+            <HeaderPrimary disabled={!online && !demoConnected} onClick={() => setUpload(true)}>
               <UploadCloud className="size-[18px] transition-transform group-hover:-translate-y-0.5" /> Upload File
             </HeaderPrimary>
           </>
@@ -225,29 +246,47 @@ function MyFile() {
       />
 
       <AnimatePresence mode="wait">
-        {!connected ? (
+        {!online && !demoConnected ? (
           <motion.section key="disconnected" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="glass grid place-items-center rounded-xl px-6 py-20 text-center">
             <motion.div animate={{ y: [0, -10, 0] }} transition={{ repeat: Infinity, duration: 3, ease: "easeInOut" }} className="grid size-20 place-items-center rounded-2xl bg-[linear-gradient(135deg,#1D4ED8,#38BDF8)] text-white shadow-[0_20px_40px_-14px_rgba(37,99,235,0.9)]">
               <HardDrive className="size-9" />
             </motion.div>
             <h2 className="mt-6 text-2xl font-bold tracking-tight text-strong">Google Drive belum terhubung</h2>
             <p className="mt-2 max-w-md text-sm text-body">Hubungkan Drive dan Trackademia akan membuat folder <b className="text-strong">Academic Tracker</b> lengkap dengan subfolder semester & mata kuliah.</p>
-            <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }} onClick={() => setConnect(true)} className="mt-6 flex h-12 items-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] px-6 text-sm font-semibold text-white shadow-[0_14px_32px_-10px_rgba(37,99,235,0.8)]">
+            <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }} onClick={() => (online ? google.connect("drive", "/my-file") : setConnect(true))} className="mt-6 flex h-12 items-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] px-6 text-sm font-semibold text-white shadow-[0_14px_32px_-10px_rgba(37,99,235,0.8)]">
               <Link2 className="size-4" /> Hubungkan Google Drive
             </motion.button>
           </motion.section>
         ) : (
           <motion.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             {/* ─────────── Drive + stats bento ─────────── */}
-            <motion.section variants={staggerParent(0.08, ready ? 0.4 : 0)} initial="hidden" animate={ready ? "show" : "hidden"} className="mb-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <motion.div variants={fadeUp} className="md:row-span-2 xl:col-span-2">
+            <motion.section variants={staggerParent(0.08, ready ? 0.4 : 0)} initial="hidden" animate={ready ? "show" : "hidden"} className="mb-10 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <motion.div variants={fadeUp} className="min-w-0 md:row-span-2 xl:col-span-2">
                 <DriveCard
                   files={files}
                   subject={filters.subject}
                   onSubject={focusSubject}
-                  onSync={() => toast({ tone: "success", title: "Drive tersinkron", desc: "Tidak ada perubahan baru di folder Academic Tracker." })}
+                  drive={online ? { configured: google.status?.configured ?? false, connected: driveConnected, email: google.status?.email ?? null, url: google.status?.drive.url ?? null, lastSync: google.status?.drive.lastSync ?? null } : null}
+                  onConnect={() => google.connect("drive", "/my-file")}
+                  onSync={async () => {
+                    if (!online) {
+                      toast({ tone: "success", title: "Drive tersinkron", desc: "Tidak ada perubahan baru di folder Academic Tracker." })
+                      return
+                    }
+                    try {
+                      const r = await google.syncDrive()
+                      await reload()
+                      toast({ tone: "success", title: "Google Drive tersinkron", desc: r.uploaded ? `${r.uploaded} file disalin ke folder Academic Tracker.` : `Semua file sudah ada di Drive · ${r.folders} folder matkul siap.` })
+                    } catch (e) {
+                      toast({ tone: "info", title: "Sinkron Drive gagal", desc: e instanceof Error ? e.message : "Coba lagi." })
+                    }
+                  }}
                   onDisconnect={() => {
-                    setConnected(false)
+                    if (online) {
+                      google.disconnect().then(() => reload().catch(() => {}))
+                      return
+                    }
+                    setDemoConnected(false)
                     toast({ tone: "info", title: "Google Drive diputus", desc: "File di Drive kamu tetap aman. Hubungkan lagi kapan saja." })
                   }}
                 />
@@ -343,7 +382,7 @@ function MyFile() {
 
               <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
                 <Reveal delay={0.15} y={36}>
-                  <FileResults list={list} view={filters.view} selected={current?.id ?? null} onSelect={select} onReset={() => setFilters({ ...DEFAULT_FILTERS, view: filters.view })} />
+                  <FileResults list={list} view={filters.view} selected={current?.id ?? null} onSelect={select} onReset={() => setFilters({ ...DEFAULT_FILTERS, view: filters.view })} onDelete={askDelete} />
                   <p className="mt-4 flex items-center gap-2 text-xs text-subtle">
                     <Archive className="size-3.5" /> Semester sebelumnya diarsipkan otomatis di folder Drive yang sama.
                   </p>
@@ -377,12 +416,13 @@ function MyFile() {
         }}
         onPickSubject={focusSubject}
       />
+      <DeleteDialog file={pendingDelete} driveConnected={driveConnected} onCancel={() => setPendingDelete(null)} onConfirm={removeFile} />
       <ConnectModal
         open={connect}
         onClose={() => setConnect(false)}
         onDone={() => {
           setConnect(false)
-          setConnected(true)
+          setDemoConnected(true)
           toast({ tone: "success", title: "Google Drive terhubung", desc: "Folder Academic Tracker siap dipakai." })
         }}
       />

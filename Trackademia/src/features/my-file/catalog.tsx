@@ -34,7 +34,7 @@ export function useCatalog() {
 /** My File view of the catalog: shared mata kuliah (components/shared/courses) + My File's own document types. */
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const { courses, courseOf, addCourse, removeCourse } = useCourses()
-  const { list: types, mutate } = useRemoteList<ApiDocType, DocTypeDef>("/api/doc-types", BASE_TYPES, fromApi)
+  const { list: types, mutate } = useRemoteList<ApiDocType, DocTypeDef>("/api/doc-types", BASE_TYPES, fromApi, { waitForServer: true })
 
   const value = useMemo<Ctx>(() => {
     const toneByType = new Map(types.map((t) => [t.name, t.tone]))

@@ -7,7 +7,7 @@ import { EASE } from "@/components/shared/primitives"
 import { useCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
-import { SEMESTER } from "./data"
+import { DEMO_SEMESTER as SEMESTER } from "./data"
 
 const STEPS = [
   "Meminta izin akses Google Drive",

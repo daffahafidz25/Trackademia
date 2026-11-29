@@ -5,12 +5,14 @@ import { AnimatePresence, motion } from "motion/react"
 import { Check, FileUp, FolderOpen, FolderPlus, Plus, Sparkles, Tag, Trash2, UploadCloud, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { useToast } from "@/components/shared/toast"
+import { useSemester } from "@/components/shared/user"
+import Link from "next/link"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { AddLabelPanel } from "@/components/shared/add-label-panel"
 import { nextTone } from "@/components/shared/courses"
 import { toneVar, useCatalog } from "./catalog"
-import { SEMESTER, formatSize, type DocType, type Ext, type FileItem } from "./data"
+import { formatSize, type DocType, type Ext, type FileItem } from "./data"
 import { FileIcon } from "./file-visuals"
 
 type Pending = { key: string; name: string; ext: Ext; sizeKb: number; file?: File }
@@ -37,8 +39,12 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
   const [files, setFiles] = useState<Pending[]>([])
   const { subjects, types, subjectOf, addSubject, addType, removeSubject, removeType } = useCatalog()
   const toast = useToast()
-  const [subject, setSubject] = useState<string>("basdat")
-  const [type, setType] = useState<DocType>("Materi")
+  const sem = useSemester()
+  // picks fall back to the first available option, so a fresh account (no matkul yet) never points at a ghost key
+  const [subjectPick, setSubject] = useState<string>("")
+  const [typePick, setType] = useState<DocType>("Materi")
+  const subject = subjects.some((s) => s.key === subjectPick) ? subjectPick : (subjects[0]?.key ?? "")
+  const type = types.some((t) => t.name === typePick) ? typePick : (types[0]?.name ?? "")
   const [adding, setAdding] = useState<null | "subject" | "type">(null)
   const [drag, setDrag] = useState(false)
   const [phase, setPhase] = useState<"idle" | "uploading" | "done">("idle")
@@ -94,7 +100,7 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
     }
   }
 
-  const path = ["Academic Tracker", SEMESTER, subjectOf(subject).name]
+  const path = ["Academic Tracker", sem.label, subject ? subjectOf(subject).name : "…"]
 
   return (
     <AnimatePresence>
@@ -192,6 +198,15 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
               {/* 2. matkul */}
               <motion.section variants={step}>
                 <StepLabel n={2} label="Mata kuliah" />
+                {subjects.length === 0 && adding !== "subject" && (
+                  <p className="mb-2.5 rounded-lg border border-dashed border-line bg-muted/50 p-3 text-xs leading-relaxed text-body">
+                    Belum ada mata kuliah. Matkul dari{" "}
+                    <Link href="/jadwal" onClick={close} className="font-semibold text-brand hover:underline dark:text-glow">
+                      Jadwal Kuliah
+                    </Link>{" "}
+                    otomatis muncul di sini — atau tambahkan sendiri lewat <b className="text-strong">Matkul baru</b>.
+                  </p>
+                )}
                 <motion.div layout className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Mata kuliah">
                   <AnimatePresence initial={false}>
                     {subjects.map((s) => {
@@ -216,7 +231,7 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
                             <button
                               onClick={() => {
                                 removeSubject(s.key)
-                                if (on) setSubject("basdat")
+                                if (on) setSubject("")
                                 toast({ tone: "info", title: "Mata kuliah dihapus", desc: `“${s.name}” dihapus dari daftar.` })
                               }}
                               aria-label={`Hapus mata kuliah ${s.name}`}
@@ -255,7 +270,7 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
                         if (r.ok) {
                           setSubject(r.value)
                           setAdding(null)
-                          toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `Folder “${name.trim()}” dibuat di Academic Tracker / ${SEMESTER}.` })
+                          toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `Folder “${name.trim()}” dibuat di Academic Tracker / ${sem.label} saat file pertama disimpan.` })
                         }
                         return r
                       }}
@@ -281,7 +296,7 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
                           <button
                             onClick={() => {
                               removeType(t.name)
-                              if (on) setType("Materi")
+                              if (on) setType("")
                             }}
                             aria-label={`Hapus tipe ${t.name}`}
                             className={cn("absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded-pill transition", on ? "text-white/80 hover:bg-white/20 hover:text-white" : "text-subtle hover:bg-mk-rose/15 hover:text-mk-rose")}
@@ -355,7 +370,7 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
               <motion.button
                 whileHover={files.length && phase === "idle" ? { scale: 1.03 } : {}}
                 whileTap={files.length && phase === "idle" ? { scale: 0.95 } : {}}
-                disabled={!files.length || phase !== "idle"}
+                disabled={!files.length || !subject || !type || phase !== "idle"}
                 onClick={upload}
                 className="relative flex h-11 min-w-36 items-center justify-center gap-2 overflow-hidden rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] px-5 text-sm font-semibold text-white shadow-[0_12px_28px_-10px_rgba(37,99,235,0.9)] disabled:opacity-50"
               >

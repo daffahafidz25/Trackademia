@@ -31,10 +31,15 @@ export type FileItem = {
   hasContent?: boolean
   /** added in the last 7 days (set when mapped from the API) */
   recent?: boolean
+  /** "Semester 1" — the semester folder the file was stored in */
+  semester?: string
+  /** copy in Google Drive */
+  driveLink?: string
+  driveStatus?: "synced" | "error"
 }
 
-export const SEMESTER = "Semester 3"
-export const SEMESTER_LABEL = "Semester 3 · Gasal 2026/2027"
+/** demo (offline) label only — real accounts get the semester from their angkatan (useSemester) */
+export const DEMO_SEMESTER = "Semester 3"
 
 export const INITIAL_FILES: FileItem[] = [
   { id: "f1", name: "UTS-BasDat-2025", ext: "pdf", subject: "basdat", type: "Soal Ujian", sizeKb: 1840, updated: "2 jam lalu", ts: 98, pages: 6, source: { kind: "upload" } },

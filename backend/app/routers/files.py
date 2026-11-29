@@ -10,9 +10,12 @@ from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 
+from ..academic import semester_label
 from ..config import settings
 from ..deps import DB, CurrentUser, course_by_key
-from ..models import Course, DocType, FileItem, User
+from ..google import client_for
+from ..google import drive as gdrive
+from ..models import Course, DocType, FileItem, User, aware
 from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource
 
 router = APIRouter(prefix="/api/files", tags=["my file"])
@@ -33,8 +36,10 @@ def to_out(f: FileItem) -> FileOut:
         pages=f.pages,
         semester=f.semester,
         source=FileSource(kind=f.source_kind, task=f.source_task),  # type: ignore[arg-type]
-        created_at=f.created_at,
+        created_at=aware(f.created_at),
         has_content=bool(f.storage_path),
+        drive_link=f.drive_link,
+        drive_status=f.drive_status,
     )
 
 
@@ -103,7 +108,8 @@ async def upload_files(
     course = course_by_key(db, user, subject)
     _require_doc_type(db, user, type)
 
-    folder = settings.upload_dir / str(user.id) / _safe(settings.semester) / _safe(course.name)
+    semester = semester_label(user.angkatan)
+    folder = settings.upload_dir / str(user.id) / _safe(semester) / _safe(course.name)
     folder.mkdir(parents=True, exist_ok=True)
     limit = settings.max_upload_mb * 1024 * 1024
     created: list[FileItem] = []
@@ -127,7 +133,7 @@ async def upload_files(
                 ext=ext,
                 size_kb=max(1, round(len(data) / 1024)),
                 pages=_count_pdf_pages(data) if ext == "pdf" else 1,
-                semester=settings.semester,
+                semester=semester,
                 source_kind="upload",
                 storage_path=str(path),
                 mime=up.content_type or mimetypes.guess_type(up.filename or "")[0],
@@ -142,6 +148,11 @@ async def upload_files(
         raise
     for item in created:
         db.refresh(item)
+    # copy to Google Drive (Academic Tracker/<semester>/<matkul>) when connected — saving never depends on it
+    with client_for(db, user, settings.google_drive_scope) as g:
+        if g is not None:
+            for item in created:
+                gdrive.upload(g, db, item)
     return [to_out(f) for f in created]
 
 
@@ -159,7 +170,7 @@ def attach_from_task(body: FileAttachIn, db: DB, user: CurrentUser):
         ext=body.ext,
         size_kb=body.size_kb,
         pages=body.pages,
-        semester=settings.semester,
+        semester=semester_label(user.angkatan),
         source_kind="tugas",
         source_task=body.task,
     )
@@ -175,18 +186,26 @@ def update_file(file_id: str, body: FilePatch, db: DB, user: CurrentUser):
     if body.type is not None:
         _require_doc_type(db, user, body.type)
         f.doc_type = body.type
+    old_course = f.course
     if body.subject is not None:
         f.course_id = course_by_key(db, user, body.subject).id
     if body.name is not None:
         f.name = _display_name(body.name)
     db.commit()
     db.refresh(f)
+    if f.course_id != old_course.id:
+        with client_for(db, user, settings.google_drive_scope) as g:
+            if g is not None:
+                gdrive.move(g, db, f, old_course)
     return to_out(f)
 
 
 @router.delete("/{file_id}", status_code=204)
 def delete_file(file_id: str, db: DB, user: CurrentUser):
     f = _get(db, user, file_id)
+    with client_for(db, user, settings.google_drive_scope) as g:
+        if g is not None:
+            gdrive.trash(g, f)
     if f.storage_path:
         Path(f.storage_path).unlink(missing_ok=True)
     db.delete(f)

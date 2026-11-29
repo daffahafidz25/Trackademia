@@ -77,7 +77,8 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const toast = useToast()
   const [adding, setAdding] = useState<null | "course" | "type">(null)
   const [meta, setMeta] = useState(BLANK_META)
-  const [d, setD] = useState<Draft>(initial)
+  // a fresh account has no matkul yet: never preselect a key that doesn't exist
+  const [d, setD] = useState<Draft>(() => ({ ...initial, subject: courses.some((x) => x.key === initial.subject) ? initial.subject : (courses[0]?.key ?? "") }))
   const [startStr, setStartStr] = useState(fmt(initial.start))
   const [endStr, setEndStr] = useState(fmt(initial.end))
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
@@ -87,7 +88,9 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const end = parseTime(endStr)
   const timeErr = Number.isNaN(start) || Number.isNaN(end) ? "Isi jam mulai & selesai." : end <= start ? "Jam selesai harus setelah jam mulai." : start < GRID_START || end > GRID_END ? `Jam kuliah antara ${fmt(GRID_START)}–${fmt(GRID_END)}.` : null
   const roomErr = !d.room.trim() ? "Ruang wajib diisi." : null
-  const valid = !timeErr && !roomErr
+  const hasCourse = courses.some((x) => x.key === d.subject)
+  const subjectErr = hasCourse ? null : "Pilih mata kuliah, atau tambahkan lewat Matkul baru."
+  const valid = !timeErr && !roomErr && !subjectErr
   const probe = { day: d.day, start: Number.isNaN(start) ? 0 : start, end: Number.isNaN(end) ? 0 : end }
   const clashes = timeErr ? [] : sessions.filter((o) => o.id !== d.id && overlaps(o, probe))
   const rooms = Array.from(new Set(sessions.map((s) => s.room))).sort()
@@ -136,7 +139,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           <p className="text-[10px] font-bold tracking-[0.12em] text-subtle uppercase">Pratinjau</p>
           <AnimatePresence mode="wait" initial={false}>
             <motion.p key={d.subject} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="mt-1 text-lg font-bold tracking-tight text-strong">
-              {c.name} <span className="text-sm font-semibold text-subtle">· {d.type}</span>
+              {hasCourse ? c.name : "Pilih mata kuliah"} <span className="text-sm font-semibold text-subtle">· {d.type}</span>
             </motion.p>
           </AnimatePresence>
           <p className="mt-1 text-sm text-body">
@@ -217,7 +220,12 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
               </AddLabelPanel>
             )}
           </AnimatePresence>
-          {adding !== "course" && (
+          {subjectErr && touched && adding !== "course" && (
+            <p role="alert" className="mt-2 text-xs font-semibold text-mk-rose">
+              {subjectErr}
+            </p>
+          )}
+          {adding !== "course" && hasCourse && (
             <p className="num mt-2 text-[11px] text-subtle">{[c.code, c.sks ? `${c.sks} SKS` : "", c.klass, c.lecturer].filter(Boolean).join(" · ") || "Matkul kustom · tanpa detail tambahan"}</p>
           )}
         </motion.fieldset>

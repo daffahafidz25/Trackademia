@@ -25,6 +25,7 @@ import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
 import { UserProvider, useUser } from "@/components/shared/user"
+import { GoogleProvider } from "@/components/shared/google"
 
 export const COMMAND_EVENT = "trackademia:command"
 
@@ -325,9 +326,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ToastProvider>
         <BackendProvider>
           <UserProvider>
-            <CoursesProvider>
-              <ShellInner>{children}</ShellInner>
-            </CoursesProvider>
+            <GoogleProvider>
+              <CoursesProvider>
+                <ShellInner>{children}</ShellInner>
+              </CoursesProvider>
+            </GoogleProvider>
           </UserProvider>
         </BackendProvider>
       </ToastProvider>

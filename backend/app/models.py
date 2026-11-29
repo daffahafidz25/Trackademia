@@ -12,6 +12,12 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def aware(dt: datetime | None) -> datetime | None:
+    """SQLite returns naive datetimes even for timezone=True columns; values are stored in UTC, so tag them —
+    otherwise browsers read them as local time (WIB → "7 jam lalu" for a fresh upload)."""
+    return dt.replace(tzinfo=UTC) if dt is not None and dt.tzinfo is None else dt
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -31,6 +37,25 @@ class User(Base):
     @property
     def profile_done(self) -> bool:
         return self.handle is not None
+
+    # ── semester berjalan, dihitung dari angkatan (lihat app/academic.py) ──
+    @property
+    def semester(self) -> int | None:
+        from .academic import semester_number
+
+        return semester_number(self.angkatan)
+
+    @property
+    def semester_label(self) -> str:
+        from .academic import semester_label
+
+        return semester_label(self.angkatan)
+
+    @property
+    def period_label(self) -> str:
+        from .academic import period_label
+
+        return period_label()
 
 
 class Course(Base):
@@ -102,6 +127,11 @@ class FileItem(Base):
     storage_path: Mapped[str | None] = mapped_column(Text)
     mime: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    # ── salinan di Google Drive (kosong bila Drive belum terhubung) ──
+    drive_file_id: Mapped[str | None] = mapped_column(String(128))
+    drive_link: Mapped[str | None] = mapped_column(Text)
+    #: None = belum pernah disinkron, "synced", atau "error"
+    drive_status: Mapped[str | None] = mapped_column(String(16))
 
     course: Mapped[Course] = relationship(lazy="joined")
 
@@ -125,5 +155,39 @@ class ClassSession(Base):
     reminder: Mapped[int] = mapped_column(Integer, default=15)
     synced: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    #: id acara berulang di kalender "Trackademia — Jadwal Kuliah" (Google Calendar)
+    gcal_event_id: Mapped[str | None] = mapped_column(String(128))
 
     course: Mapped[Course] = relationship(lazy="joined")
+
+
+class GoogleAccount(Base):
+    """Koneksi Google satu user (Drive dan/atau Calendar). Token disimpan terenkripsi (lihat app/google/client.py)."""
+
+    __tablename__ = "google_accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    email: Mapped[str] = mapped_column(String(200))
+    #: scope yang sudah diizinkan user, dipisah spasi
+    scopes: Mapped[str] = mapped_column(Text, default="")
+    access_token_enc: Mapped[str] = mapped_column(Text)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    #: kalender sekunder "Trackademia — Jadwal Kuliah"
+    calendar_id: Mapped[str | None] = mapped_column(String(200))
+    drive_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    calendar_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DriveFolder(Base):
+    """Folder Drive yang dibuat Trackademia: key "root", "sem:<semester>", atau "course:<id>"."""
+
+    __tablename__ = "drive_folders"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(120))
+    folder_id: Mapped[str] = mapped_column(String(128))

@@ -61,6 +61,12 @@ class UserOut(Model):
     bio: str = ""
     angkatan: int | None = None
     profile_done: bool = False
+    #: semester berjalan dari angkatan (None = angkatan belum diisi)
+    semester: int | None = None
+    #: "Semester 3" (fallback ke SEMESTER env bila angkatan kosong)
+    semester_label: str = ""
+    #: "Gasal 2026/2027"
+    period_label: str = ""
 
     @field_validator("bio", mode="before")
     @classmethod
@@ -184,6 +190,10 @@ class FileOut(Model):
     source: FileSource
     created_at: datetime
     has_content: bool
+    #: tautan file di Google Drive (None = belum tersalin)
+    drive_link: str | None = None
+    #: None | "synced" | "error"
+    drive_status: str | None = None
 
 
 class FileAttachIn(Model):
@@ -216,6 +226,8 @@ class SessionOut(Model):
     note: str | None = None
     reminder: int
     synced: bool
+    #: sudah ada acaranya di Google Calendar
+    gcal_linked: bool = False
 
 
 class SessionIn(Model):

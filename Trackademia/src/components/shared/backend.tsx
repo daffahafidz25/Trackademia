@@ -91,5 +91,12 @@ export function useRemoteList<Row, T>(path: string, initial: T[], fromApi: (row:
     [online, toast]
   )
 
-  return { list, setList, loaded, online, mutate }
+  /** Re-fetch from the server (e.g. after a Google sync changed rows on the backend). */
+  const reload = useCallback(async () => {
+    if (!online) return
+    const rows = await api<Row[]>(path)
+    setList(rows.map((r) => mapRef.current(r)))
+  }, [online, path])
+
+  return { list, setList, loaded, online, mutate, reload }
 }

@@ -7,19 +7,38 @@ from datetime import UTC, date, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import select
 
+from ..config import settings
 from ..deps import DB, CurrentUser, course_by_key
+from ..google import calendar as gcal
+from ..google import client_for
+from ..google.client import GoogleError
 from ..models import ClassSession, ClassType, User
 from ..schemas import Conflict, SessionIn, SessionOut, SessionPatch
 
 router = APIRouter(prefix="/api/sessions", tags=["jadwal kuliah"])
 
-SEMESTER_START = date.fromisoformat(os.getenv("SEMESTER_START", "2026-08-24"))  # Senin minggu ke-1
-SEMESTER_WEEKS = int(os.getenv("SEMESTER_WEEKS", "16"))
+SEMESTER_START = settings.semester_start  # Senin minggu ke-1
+SEMESTER_WEEKS = settings.semester_weeks
 TZ_OFFSET_HOURS = 7  # WIB
 
 
+def _sync_gcal(db: DB, user: User, s: ClassSession, delete: bool = False) -> None:
+    """Mirror one jadwal to Google Calendar when connected. Never blocks saving: Google errors are ignored here
+    (the "Google Calendar" sync button reports them)."""
+    with client_for(db, user, settings.google_calendar_scope) as g:
+        if g is None:
+            return
+        try:
+            if delete:
+                gcal.remove(g, g.acct, s)
+            else:
+                gcal.push(g, g.acct, s)
+        except GoogleError:
+            pass
+
+
 def to_out(s: ClassSession) -> SessionOut:
-    return SessionOut(id=s.id, subject=s.course.key, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced)
+    return SessionOut(id=s.id, subject=s.course.key, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced, gcal_linked=bool(s.gcal_event_id))
 
 
 def _require_type(db: DB, user: User, name: str) -> None:
@@ -51,6 +70,7 @@ def create_session(body: SessionIn, db: DB, user: CurrentUser):
     db.add(s)
     db.commit()
     db.refresh(s)
+    _sync_gcal(db, user, s)
     return to_out(s)
 
 
@@ -63,6 +83,7 @@ def replace_session(sid: str, body: SessionIn, db: DB, user: CurrentUser):
         setattr(s, k, v)
     db.commit()
     db.refresh(s)
+    _sync_gcal(db, user, s)
     return to_out(s)
 
 
@@ -81,12 +102,15 @@ def update_session(sid: str, body: SessionPatch, db: DB, user: CurrentUser):
         setattr(s, k, v)
     db.commit()
     db.refresh(s)
+    _sync_gcal(db, user, s)
     return to_out(s)
 
 
 @router.delete("/{sid}", status_code=204)
 def delete_session(sid: str, db: DB, user: CurrentUser):
-    db.delete(_get(db, user, sid))
+    s = _get(db, user, sid)
+    _sync_gcal(db, user, s, delete=True)
+    db.delete(s)
     db.commit()
     return Response(status_code=204)
 

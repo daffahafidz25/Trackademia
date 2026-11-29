@@ -7,7 +7,8 @@ import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { useUser } from "@/components/shared/user"
+import { useSemester, useUser } from "@/components/shared/user"
+import { useGoogle } from "@/components/shared/google"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
 import { api } from "@/lib/api"
@@ -25,7 +26,6 @@ import {
   DAYS_SHORT,
   GRID_END,
   INITIAL_SESSIONS,
-  SEMESTER_LABEL,
   SEMESTER_WEEKS,
   addDays,
   buildICS,
@@ -62,11 +62,12 @@ export function SchedulePage() {
 
 function Schedule() {
   const { user } = useUser()
+  const sem = useSemester()
   const { course, courses } = useSchedCatalog()
   const { ready } = useIntro()
   const toast = useToast()
   const now = useNow()
-  const { list: sessions, setList: setSessions, mutate } = useRemoteList<ApiSession, Session>("/api/sessions", INITIAL_SESSIONS, fromApi, { waitForServer: true })
+  const { list: sessions, setList: setSessions, mutate, reload } = useRemoteList<ApiSession, Session>("/api/sessions", INITIAL_SESSIONS, fromApi, { waitForServer: true })
   const [view, setView] = useState<View>("minggu")
   const [offset, setOffset] = useState(0)
   const [day, setDay] = useState<DayIndex>(0)
@@ -75,6 +76,11 @@ function Schedule() {
   const [detailId, setDetailId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [syncing, setSyncing] = useState(false)
+  const tmpSeq = useRef(0) // optimistic ids until the server returns the real one
+  const google = useGoogle()
+  /** null = backend offline (demo); otherwise real Google Calendar connection */
+  const gLive = google.status !== null
+  const calConnected = !!google.status?.calendar.connected
   const searchRef = useRef<HTMLInputElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
 
@@ -148,11 +154,13 @@ function Schedule() {
       perDay,
       busiest,
       synced: sessions.filter((s) => s.synced).length,
+      linked: sessions.filter((s) => s.gcalLinked).length,
     }
   }, [sessions, course])
 
   /* actions */
   const pulseSync = (msg?: { title: string; desc: string }) => {
+    if (gLive && !calConnected) return // nothing is sent to Google yet
     setSyncing(true)
     setTimeout(() => {
       setSyncing(false)
@@ -162,10 +170,10 @@ function Schedule() {
   const openAdd = (p: Partial<Draft> = {}) => setDraft(blankDraft({ day: view === "hari" ? day : clock && clock.day <= 5 ? (clock.day as DayIndex) : 0, ...p }))
   const save = (d: Draft) => {
     const editing = !!d.id
-    const id = d.id ?? `tmp-${Date.now()}`
+    const id = d.id ?? `tmp-${++tmpSeq.current}`
     const s: Session = { ...d, id, fresh: !editing }
     const body = toApi(s)
-    if (editing) mutate((l) => l.map((x) => (x.id === id ? s : x)), () => api(`/api/sessions/${id}`, { method: "PUT", json: body }))
+    if (editing) mutate((l) => l.map((x) => (x.id === id ? s : x)), () => api<ApiSession>(`/api/sessions/${id}`, { method: "PUT", json: body }), fromRow)
     else
       mutate(
         (l) => [...l, s],
@@ -185,7 +193,7 @@ function Schedule() {
     toast({ tone: "info", title: "Jadwal dihapus", desc: `${course(s.subject).name} (${s.type}) ${DAYS[s.day]} ${fmt(s.start)}${s.synced ? " — juga dihapus dari Google Calendar." : "."}` })
   }
   const update = (id: string, patch: Partial<Session>) => {
-    mutate((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)), () => api(`/api/sessions/${id}`, { method: "PATCH", json: patch }))
+    mutate((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)), () => api<ApiSession>(`/api/sessions/${id}`, { method: "PATCH", json: patch }), fromRow)
     if (patch.synced !== undefined) {
       if (patch.synced) pulseSync({ title: "Disinkronkan ke Google Calendar", desc: "Acara berulang mingguan dibuat di kalendermu." })
       else toast({ tone: "info", title: "Dilepas dari Google Calendar", desc: "Jadwal tetap tersimpan di Trackademia." })
@@ -195,6 +203,32 @@ function Schedule() {
   const edit = (s: Session) => {
     setDetailId(null)
     setTimeout(() => setDraft({ ...s }), 260)
+  }
+  const fromRow = (row: ApiSession) => setSessions((l) => l.map((x) => (x.id === row.id ? { ...fromApi(row), fresh: x.fresh } : x)))
+  const syncCalendar = async () => {
+    if (!gLive) {
+      pulseSync({ title: "Google Calendar tersinkron", desc: `${stats.synced} jadwal up-to-date · perubahan dari GCal sudah ditarik.` })
+      return
+    }
+    if (!calConnected) {
+      google.connect("calendar", "/jadwal")
+      return
+    }
+    setSyncing(true)
+    try {
+      const r = await google.syncCalendar()
+      await reload()
+      const parts = [
+        r.updated && `${r.updated} jadwal diperbarui dari Google Calendar`,
+        r.unlinked && `${r.unlinked} dilepas karena acaranya dihapus di Google`,
+        `${r.pushed} jadwal tersinkron`,
+      ].filter(Boolean)
+      toast({ tone: "sync", title: "Google Calendar tersinkron", desc: parts.join(" · ") + "." })
+    } catch (e) {
+      toast({ tone: "info", title: "Sinkron Google Calendar gagal", desc: e instanceof Error ? e.message : "Coba lagi." })
+    } finally {
+      setSyncing(false)
+    }
   }
   const exportIcs = () => {
     const blob = new Blob([buildICS(sessions, new Date(), course)], { type: "text/calendar;charset=utf-8" })
@@ -217,11 +251,11 @@ function Schedule() {
 
   return (
     <>
-      <Topbar crumbs={["Academic Tracker", "Semester 3", "Jadwal Kuliah"]} search="Cari matkul, dosen, ruang…" />
+      <Topbar crumbs={["Academic Tracker", sem.label, "Jadwal Kuliah"]} search="Cari matkul, dosen, ruang…" />
 
       {/* ─────────── Header (ringkas) ─────────── */}
       <PageHeader
-        eyebrow={SEMESTER_LABEL}
+        eyebrow={sem.eyebrow}
         title="Jadwal Kuliah"
         accent="tanpa bentrok."
         subtitle={
@@ -304,8 +338,8 @@ function Schedule() {
         </motion.div>
         <motion.div variants={fadeUp}>
           <SpotlightCard className="h-full p-5">
-            <Stat icon={CalendarCheck2} label="Tersinkron ke Google Calendar" tone="emerald" live={syncing ? "Menyinkron" : "Dua arah"}>
-              <CountUp to={stats.synced} />
+            <Stat icon={CalendarCheck2} label={gLive && !calConnected ? "Google Calendar belum terhubung" : "Tersinkron ke Google Calendar"} tone="emerald" live={syncing ? "Menyinkron" : gLive && !calConnected ? undefined : "Dua arah"}>
+              <CountUp to={gLive && calConnected ? stats.linked : stats.synced} />
               <span className="num text-lg text-subtle">/{stats.count}</span>
             </Stat>
             <AnimatePresence mode="wait" initial={false}>
@@ -404,11 +438,11 @@ function Schedule() {
               </Chip>
             ))}
           </div>
-          <motion.button whileTap={{ scale: 0.95 }} onClick={() => pulseSync({ title: "Google Calendar tersinkron", desc: `${stats.synced} jadwal up-to-date · perubahan dari GCal sudah ditarik.` })} disabled={syncing} className="flex h-9 shrink-0 items-center gap-2 self-start rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong hover:border-brand/40 lg:self-auto">
+          <motion.button whileTap={{ scale: 0.95 }} onClick={syncCalendar} disabled={syncing} className="flex h-9 shrink-0 items-center gap-2 self-start rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong hover:border-brand/40 lg:self-auto">
             <motion.span animate={syncing ? { rotate: 360 } : { rotate: 0 }} transition={syncing ? { repeat: Infinity, duration: 0.8, ease: "linear" } : { duration: 0 }}>
               <RefreshCw className={cn("size-3.5", syncing ? "text-brand dark:text-glow" : "text-mk-emerald")} />
             </motion.span>
-            {syncing ? "Menyinkron…" : "Google Calendar"}
+            {syncing ? "Menyinkron…" : gLive && !calConnected ? "Hubungkan Google Calendar" : "Google Calendar"}
           </motion.button>
         </Reveal>
 

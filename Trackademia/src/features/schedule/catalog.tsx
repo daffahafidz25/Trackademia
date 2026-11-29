@@ -49,7 +49,7 @@ export const courseLine = (c: SchedCourse, ...extra: (string | false | undefined
 
 export function SchedCatalogProvider({ children }: { children: ReactNode }) {
   const { courses: shared, courseOf, addCourse, removeCourse } = useCourses()
-  const { list: types, mutate } = useRemoteList<ApiClassType, ClassTypeDef>("/api/class-types", BASE_TYPES, fromApi)
+  const { list: types, mutate } = useRemoteList<ApiClassType, ClassTypeDef>("/api/class-types", BASE_TYPES, fromApi, { waitForServer: true })
 
   const value = useMemo<Ctx>(() => {
     const resolve = (key: string): SchedCourse => {

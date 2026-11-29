@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react"
 import { AlertTriangle, BellRing, CalendarCheck2, CalendarDays, Clock3, FolderOpen, GraduationCap, ListTodo, MapPin, Pencil, Trash2, UserRound, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { courseLine, useSchedCatalog } from "./catalog"
+import { useGoogle } from "@/components/shared/google"
 import { INITIAL_FILES } from "@/features/my-file/data"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
@@ -50,6 +51,9 @@ export function SessionDrawer({ session, open, sessions, clock, onClose, onEdit,
 }
 
 function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<Props, "session" | "open"> & { s: Session }) {
+  const google = useGoogle()
+  const gLive = google.status !== null
+  const calConnected = !!google.status?.calendar.connected
   const { course } = useSchedCatalog()
   const [confirm, setConfirm] = useState(false)
   const c = course(s.subject)
@@ -153,8 +157,34 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
             <CalendarCheck2 className="size-[18px]" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-strong">Google Calendar</p>
-            <p className="text-[11px] text-subtle">{s.synced ? "Muncul berulang tiap minggu di kalendermu." : "Belum disinkronkan."}</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-strong">
+              Google Calendar
+              {gLive && calConnected && google.status?.calendar.url && (
+                <a href={google.status.calendar.url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold text-brand hover:underline dark:text-glow">
+                  Buka
+                </a>
+              )}
+            </p>
+            <p className="text-[11px] text-subtle">
+              {!gLive
+                ? s.synced
+                  ? "Muncul berulang tiap minggu di kalendermu."
+                  : "Belum disinkronkan."
+                : !calConnected
+                  ? s.synced
+                    ? "Akan muncul setelah Google Calendar terhubung."
+                    : "Tidak disinkronkan."
+                  : s.synced
+                    ? s.gcalLinked
+                      ? "Ada di kalender “Trackademia — Jadwal Kuliah”, berulang tiap minggu."
+                      : "Menunggu sinkron…"
+                    : "Tidak disinkronkan."}
+            </p>
+            {gLive && !calConnected && (
+              <button type="button" onClick={() => google.connect("calendar", "/jadwal")} className="mt-1 text-[11px] font-semibold text-brand hover:underline dark:text-glow">
+                Hubungkan Google Calendar
+              </button>
+            )}
           </div>
           <Switch on={s.synced} label="Sinkron ke Google Calendar" onChange={(v) => onUpdate(s.id, { synced: v })} />
         </motion.section>

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from sqlalchemy.orm import Session
 
+from .academic import semester_label
 from .config import settings
 from .models import ClassSession, ClassType, Course, DocType, FileItem, User, utcnow
 
@@ -19,7 +20,10 @@ COURSES = [
     ("statistik", "Statistika", "sky", "Statistika & Probabilitas", "CSGE602013", 3, "Maya Puspitasari, M.Si.", "Kelas A"),
     ("english", "B. Inggris", "emerald", "Bahasa Inggris Akademik", "UIGE600010", 2, "Sarah Hutapea, M.A.", "Kelas 07"),
 ]
+#: demo account only (its sample files use these)
 DOC_TYPES = [("Materi", "sky"), ("Kuis", "amber"), ("Soal Ujian", "rose"), ("Catatan", "emerald"), ("Referensi", "violet")]
+#: every real account starts with just these; the user adds the rest ("+ Tipe baru")
+STARTER_DOC_TYPES = [("Materi", "sky"), ("Soal", "rose")]
 CLASS_TYPES = ["Kuliah", "Praktikum", "Tutorial", "Asistensi"]
 
 
@@ -77,14 +81,20 @@ DEMO_USER = {
 
 
 def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
-    """Give a brand-new user the default catalog (and, for the demo account, sample jadwal + file)."""
+    """
+    New user setup.
+    - Real account (demo=False): NO matkul (they come from the user's own Jadwal / "+ Matkul baru"), doc types
+      Materi + Soal, the 4 jenis pertemuan.
+    - Demo account (Nadia): sample matkul, all 5 doc types, sample jadwal + file.
+    """
     demo = settings.seed_demo if demo is None else demo
     courses: dict[str, Course] = {}
-    for i, (key, name, tone, full, code, sks, lect, klass) in enumerate(COURSES):
-        c = Course(user_id=user.id, key=key, name=name, tone=tone, full_name=full, code=code, sks=sks, lecturer=lect, klass=klass, is_default=True, position=i)
-        db.add(c)
-        courses[key] = c
-    for i, (name, tone) in enumerate(DOC_TYPES):
+    if demo:
+        for i, (key, name, tone, full, code, sks, lect, klass) in enumerate(COURSES):
+            c = Course(user_id=user.id, key=key, name=name, tone=tone, full_name=full, code=code, sks=sks, lecturer=lect, klass=klass, is_default=True, position=i)
+            db.add(c)
+            courses[key] = c
+    for i, (name, tone) in enumerate(DOC_TYPES if demo else STARTER_DOC_TYPES):
         db.add(DocType(user_id=user.id, name=name, tone=tone, is_default=True, position=i))
     for i, name in enumerate(CLASS_TYPES):
         db.add(ClassType(user_id=user.id, name=name, is_default=True, position=i))
@@ -105,7 +115,7 @@ def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
                     ext=ext,
                     size_kb=kb,
                     pages=pages,
-                    semester=settings.semester,
+                    semester=semester_label(user.angkatan),
                     source_kind="tugas" if task else "upload",
                     source_task=task,
                     created_at=now - timedelta(hours=hours),

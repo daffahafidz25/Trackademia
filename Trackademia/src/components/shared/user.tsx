@@ -14,6 +14,10 @@ export type ApiUser = {
   bio: string
   angkatan: number | null
   profileDone: boolean
+  /** semester berjalan dari angkatan (backend: app/academic.py) */
+  semester: number | null
+  semesterLabel: string
+  periodLabel: string
 }
 export type User = ApiUser & { initials: string }
 
@@ -30,11 +34,21 @@ const DEMO: User = toUser({
   bio: "",
   angkatan: 2025,
   profileDone: true,
+  semester: 3,
+  semesterLabel: "Semester 3",
+  periodLabel: "Gasal 2026/2027",
 })
 
 type Ctx = { user: User; loaded: boolean; setUser: (u: ApiUser) => void; logout: () => Promise<void> }
 const UserCtx = createContext<Ctx>({ user: DEMO, loaded: true, setUser: () => {}, logout: async () => {} })
 export const useUser = () => useContext(UserCtx)
+
+/** Semester berjalan user — dihitung dari angkatan di profil (mulai Juli tahun angkatan, 6 bulan per semester). */
+export function useSemester() {
+  const { user } = useUser()
+  const label = user.semesterLabel || "Semester 1"
+  return { label, period: user.periodLabel, eyebrow: user.periodLabel ? `${label} · ${user.periodLabel}` : label }
+}
 
 /**
  * Memuat user yang login dari /api/auth/me.

@@ -73,7 +73,7 @@ export function useCourses() {
 }
 
 export function CoursesProvider({ children }: { children: ReactNode }) {
-  const { list: courses, mutate } = useRemoteList<ApiCourse, Course>("/api/courses", BASE, fromApi)
+  const { list: courses, mutate } = useRemoteList<ApiCourse, Course>("/api/courses", BASE, fromApi, { waitForServer: true })
   const value = useMemo<Ctx>(() => {
     const byKey = new Map(courses.map((c) => [c.key, c]))
     return {

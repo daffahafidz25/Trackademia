@@ -5,9 +5,10 @@ import { AnimatePresence, motion } from "motion/react"
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Eye, Link2, Minus, Plus, Tag, UploadCloud, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { CourseChip, useCatalog } from "./catalog"
+import { FileContent, previewKind, zoomable } from "./file-content"
 import { cn } from "@/lib/utils"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
-import { SEMESTER, formatSize, type DocType, type FileItem } from "./data"
+import { DEMO_SEMESTER, formatSize, type DocType, type FileItem } from "./data"
 import { DocPaper, FileIcon, TypeBadge, extLabel, prettyName } from "./file-visuals"
 
 type Props = {
@@ -22,6 +23,10 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
   const [retag, setRetag] = useState(false)
   const { subjectOf, types } = useCatalog()
   const maxPage = Math.min(file.pages, 99)
+  // real uploads show their actual content; demo rows (no bytes) keep the illustrated mock page
+  const kind = previewKind(file)
+  const real = kind !== "none" || !!file.hasContent
+  const download = () => onAction("Mengunduh " + file.name + "." + file.ext)
 
   return (
     <div className="flex h-full flex-col">
@@ -49,40 +54,55 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
 
       {/* viewer */}
       <div className="relative min-h-0 flex-1 overflow-auto bg-[color-mix(in_oklab,var(--muted),transparent_20%)] p-5">
-        <div className="sticky top-0 z-10 mx-auto mb-4 flex w-fit items-center gap-1 rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1 shadow-[var(--shadow-glass)]">
-          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Halaman sebelumnya" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted disabled:opacity-30">
-            <ChevronLeft className="size-4" />
-          </button>
-          <span className="num min-w-[4.5rem] text-center text-xs font-semibold text-strong">
-            {page} / {file.pages}
-          </span>
-          <button disabled={page >= maxPage} onClick={() => setPage((p) => p + 1)} aria-label="Halaman berikutnya" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted disabled:opacity-30">
-            <ChevronRight className="size-4" />
-          </button>
-          <span className="mx-1 h-4 w-px bg-line" />
-          <button onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.1).toFixed(1)))} aria-label="Perkecil" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted">
-            <Minus className="size-3.5" />
-          </button>
-          <span className="num w-10 text-center text-xs text-subtle">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(1)))} aria-label="Perbesar" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted">
-            <Plus className="size-3.5" />
-          </button>
-        </div>
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={file.id + page}
-            initial={{ opacity: 0, y: 14, rotateX: 8, filter: "blur(6px)" }}
-            animate={{ opacity: 1, y: 0, rotateX: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: -10, filter: "blur(6px)" }}
-            transition={{ duration: 0.45, ease: EASE }}
-            style={{ transformPerspective: 900 }}
-            className="mx-auto max-w-[340px]"
-          >
-            <motion.div animate={{ scale: zoom }} transition={{ type: "spring", stiffness: 260, damping: 26 }} style={{ transformOrigin: "top center" }}>
-              <DocPaper file={file} page={page} />
+        {(!real || zoomable(kind)) && (
+          <div className="sticky top-0 z-10 mx-auto mb-4 flex w-fit items-center gap-1 rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1 shadow-[var(--shadow-glass)]">
+            {!real && (
+              <>
+                <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Halaman sebelumnya" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted disabled:opacity-30">
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="num min-w-[4.5rem] text-center text-xs font-semibold text-strong">
+                  {page} / {file.pages}
+                </span>
+                <button
+                  disabled={page >= maxPage}
+                  onClick={() => setPage((p) => p + 1)}
+                  aria-label="Halaman berikutnya"
+                  className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted disabled:opacity-30"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+                <span className="mx-1 h-4 w-px bg-line" />
+              </>
+            )}
+            <button onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.1).toFixed(1)))} aria-label="Perkecil" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted">
+              <Minus className="size-3.5" />
+            </button>
+            <span className="num w-10 text-center text-xs text-subtle">{Math.round(zoom * 100)}%</span>
+            <button onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(1)))} aria-label="Perbesar" className="grid size-7 place-items-center rounded-pill text-body hover:bg-muted">
+              <Plus className="size-3.5" />
+            </button>
+          </div>
+        )}
+        {real ? (
+          <FileContent file={file} zoom={zoom} onDownload={download} />
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={file.id + page}
+              initial={{ opacity: 0, y: 14, rotateX: 8, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, rotateX: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -10, filter: "blur(6px)" }}
+              transition={{ duration: 0.45, ease: EASE }}
+              style={{ transformPerspective: 900 }}
+              className="mx-auto max-w-[340px]"
+            >
+              <motion.div animate={{ scale: zoom }} transition={{ type: "spring", stiffness: 260, damping: 26 }} style={{ transformOrigin: "top center" }}>
+                <DocPaper file={file} page={page} />
+              </motion.div>
             </motion.div>
-          </motion.div>
-        </AnimatePresence>
+          </AnimatePresence>
+        )}
       </div>
 
       {/* meta */}
@@ -90,8 +110,8 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
           <div>
             <dt className="text-subtle">Lokasi</dt>
-            <dd className="mt-0.5 truncate font-semibold text-strong" title={`Academic Tracker / ${SEMESTER} / ${subjectOf(file.subject).name}`}>
-              …/{SEMESTER}/{subjectOf(file.subject).name}
+            <dd className="mt-0.5 truncate font-semibold text-strong" title={`Academic Tracker / ${file.semester ?? DEMO_SEMESTER} / ${subjectOf(file.subject).name}`}>
+              …/{file.semester ?? DEMO_SEMESTER}/{subjectOf(file.subject).name}
             </dd>
           </div>
           <div>
@@ -129,7 +149,15 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
               <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: EASE }} className="overflow-hidden">
                 <div className="flex flex-wrap gap-1.5 pt-2.5">
                   {types.map(({ name: t }) => (
-                    <motion.button key={t} whileTap={{ scale: 0.92 }} onClick={() => onRetag(file.id, t)} className={cn("rounded-pill border px-2.5 py-1 text-[11px] font-semibold transition-colors", t === file.type ? "border-brand bg-brand text-white" : "border-line text-body hover:border-brand/40 hover:text-strong")}>
+                    <motion.button
+                      key={t}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => onRetag(file.id, t)}
+                      className={cn(
+                        "rounded-pill border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        t === file.type ? "border-brand bg-brand text-white" : "border-line text-body hover:border-brand/40 hover:text-strong",
+                      )}
+                    >
                       {t}
                     </motion.button>
                   ))}
@@ -140,10 +168,21 @@ function PreviewBody({ file, onRetag, onAction, onClose }: Props & { file: FileI
         </div>
 
         <div className="flex gap-2">
-          <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.96 }} onClick={() => onAction("Membuka di Google Drive")} className="flex h-10 flex-1 items-center justify-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] text-sm font-semibold text-white shadow-[0_10px_24px_-10px_rgba(37,99,235,0.9)]">
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={() => onAction("Membuka di Google Drive")}
+            className="flex h-10 flex-1 items-center justify-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] text-sm font-semibold text-white shadow-[0_10px_24px_-10px_rgba(37,99,235,0.9)]"
+          >
             <ExternalLink className="size-4" /> Buka di Drive
           </motion.button>
-          <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.9 }} onClick={() => onAction("Mengunduh " + file.name + "." + file.ext)} aria-label="Unduh" className="grid size-10 place-items-center rounded-pill border border-line text-strong hover:bg-brand-soft">
+          <motion.button
+            whileHover={{ scale: 1.04 }}
+            whileTap={{ scale: 0.9 }}
+            onClick={() => onAction("Mengunduh " + file.name + "." + file.ext)}
+            aria-label="Unduh"
+            className="grid size-10 place-items-center rounded-pill border border-line text-strong hover:bg-brand-soft"
+          >
             <Download className="size-4" />
           </motion.button>
         </div>
@@ -164,7 +203,11 @@ export function PreviewPanel(props: Props) {
         ) : (
           <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid h-full place-items-center p-8 text-center">
             <div>
-              <motion.div animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 3, ease: "easeInOut" }} className="mx-auto grid size-16 place-items-center rounded-xl bg-brand-soft text-brand dark:text-glow">
+              <motion.div
+                animate={{ y: [0, -8, 0] }}
+                transition={{ repeat: Infinity, duration: 3, ease: "easeInOut" }}
+                className="mx-auto grid size-16 place-items-center rounded-xl bg-brand-soft text-brand dark:text-glow"
+              >
                 <Eye className="size-7" />
               </motion.div>
               <p className="mt-4 font-bold text-strong">Pilih file untuk pratinjau</p>

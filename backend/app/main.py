@@ -9,7 +9,7 @@ from . import auth
 from .config import settings
 from .db import Base, engine, ensure_columns
 from .deps import CurrentUser
-from .routers import catalog, files, profile, schedule
+from .routers import catalog, files, google, profile, schedule
 from .schemas import UserOut
 
 
@@ -40,6 +40,7 @@ app.include_router(catalog.router)
 app.include_router(files.router)
 app.include_router(schedule.router)
 app.include_router(profile.router)
+app.include_router(google.router)
 
 
 @app.get("/api/health", tags=["sistem"])
