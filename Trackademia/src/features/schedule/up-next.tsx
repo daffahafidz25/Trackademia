@@ -1,17 +1,18 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ArrowUpRight, Coffee, MapPin, Radio } from "lucide-react"
+import { ArrowUpRight, ChevronDown, Coffee, MapPin, Radio } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { useSchedCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
 import { DAYS, GRID_END, GRID_START, fmt, fmtCountdown, fmtDuration, fmtRange, nextUp, type Clock, type Session } from "./data"
 
 /**
- * Focal "Kelas berikutnya" card in the hero: live session with progress, or a countdown to the next one,
+ * "Kelas berikutnya" card (shown in the header popup): live session with progress, or a countdown to the next one,
  * plus a 07–18 strip of today's classes with a now-marker.
  */
-export function UpNext({ sessions, clock, onOpen }: { sessions: Session[]; clock: Clock | null; onOpen: (s: Session) => void }) {
+export function UpNext({ sessions, clock, onOpen, className }: { sessions: Session[]; clock: Clock | null; onOpen: (s: Session) => void; className?: string }) {
   const { course } = useSchedCatalog()
   const info = clock ? nextUp(sessions, clock) : null
   const today = clock ? sessions.filter((s) => s.day === clock.day).sort((a, b) => a.start - b.start) : []
@@ -20,7 +21,7 @@ export function UpNext({ sessions, clock, onOpen }: { sessions: Session[]; clock
   const span = GRID_END - GRID_START
 
   return (
-    <div className="glass relative w-full overflow-hidden rounded-xl p-5 lg:w-[360px]">
+    <div className={cn("glass relative w-full overflow-hidden rounded-xl p-5", className)}>
       <div aria-hidden className="pointer-events-none absolute -top-16 -right-16 size-44 rounded-full opacity-60 blur-2xl transition-colors duration-700" style={{ background: `radial-gradient(closest-side, color-mix(in oklab, ${focus ? course(focus.subject).color : "var(--brand-glow)"} 45%, transparent), transparent)` }} />
 
       <div className="relative flex items-center justify-between">
@@ -125,6 +126,101 @@ export function UpNext({ sessions, clock, onOpen }: { sessions: Session[]; clock
           ))}
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Compact header chip — "Berikutnya · Matdis 08:00" (or a live badge) — that opens the full UpNext card as a popup.
+ * Closes on outside click / Esc, and after picking the class.
+ */
+export function NextClassPopover({ sessions, clock, onOpen }: { sessions: Session[]; clock: Clock | null; onOpen: (s: Session) => void }) {
+  const { course } = useSchedCatalog()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const info = clock ? nextUp(sessions, clock) : null
+  const focus = info?.live ?? info?.next ?? null
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    document.addEventListener("pointerdown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("pointerdown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  const when = info?.live
+    ? `sisa ${fmtCountdown(info.live.end - (clock?.min ?? 0))}`
+    : info?.next
+      ? info.inDays === 0
+        ? `dalam ${fmtCountdown(info.inMin)}`
+        : info.inDays === 1
+          ? `besok ${fmt(info.next.start)}`
+          : `${DAYS[info.next.day]} ${fmt(info.next.start)}`
+      : ""
+
+  return (
+    <div ref={ref} className="relative min-w-0 flex-1 sm:flex-none">
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.96 }}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className={cn(
+          "flex h-10 w-full items-center gap-2 rounded-pill sm:w-auto sm:max-w-[19rem] border bg-[var(--bg-surface-solid)] pr-3 pl-3.5 text-sm transition-colors",
+          open ? "border-brand/50" : "border-line hover:border-brand/40"
+        )}
+      >
+        <span className="relative flex size-2 shrink-0">
+          {info?.live && <span className="absolute inline-flex size-full animate-ping rounded-full bg-mk-rose opacity-70" />}
+          <span className="relative size-2 rounded-full" style={{ background: info?.live ? "var(--mk-rose)" : focus ? course(focus.subject).color : "var(--text-muted)" }} />
+        </span>
+        {!clock ? (
+          <span className="h-3.5 w-36 animate-pulse rounded bg-line" />
+        ) : focus ? (
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="hidden shrink-0 text-xs font-semibold text-subtle sm:inline">{info?.live ? "Sedang" : "Berikutnya"}</span>
+            <span className="truncate font-bold text-strong">{course(focus.subject).short}</span>
+            <span className="num hidden shrink-0 text-xs text-brand sm:inline dark:text-glow">{when}</span>
+            <span className="num shrink-0 text-xs text-brand sm:hidden dark:text-glow">{info?.live ? when.replace("sisa ", "") : fmt(focus.start)}</span>
+          </span>
+        ) : (
+          <span className="text-xs font-semibold text-subtle">Belum ada kelas</span>
+        )}
+        <motion.span animate={{ rotate: open ? 180 : 0 }} className="ml-auto shrink-0 text-subtle sm:ml-0">
+          <ChevronDown className="size-4" />
+        </motion.span>
+      </motion.button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="dialog"
+            aria-label="Kelas berikutnya"
+            initial={{ opacity: 0, y: -8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.25, ease: EASE }}
+            className="absolute top-full left-0 z-40 mt-2 w-[min(22rem,calc(100vw-1.5rem))] origin-top-left sm:right-0 sm:left-auto sm:origin-top-right"
+          >
+            <UpNext
+              sessions={sessions}
+              clock={clock}
+              // solid surface: it floats over dense cards, so it must stay readable (Design Brief: ≥ 88 % opacity)
+              className="bg-popover shadow-[var(--shadow-pop)]"
+              onOpen={(s) => {
+                setOpen(false)
+                onOpen(s)
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

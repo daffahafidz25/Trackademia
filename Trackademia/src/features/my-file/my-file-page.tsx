@@ -1,11 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AnimatePresence, motion, useScroll, useTransform } from "motion/react"
+import { AnimatePresence, motion } from "motion/react"
 import { Archive, CalendarClock, FolderOpen, HardDrive, Link2, Plus, Search, UploadCloud } from "lucide-react"
-import { ShaderAnimation } from "@/components/ui/shader-animation"
-import { useTheme } from "@/components/shared/theme-provider"
-import { EASE, Reveal, SpotlightCard, SplitReveal, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
+import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
+import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CatalogProvider, useCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
 import { useUser } from "@/components/shared/user"
@@ -62,7 +61,6 @@ export function MyFilePage() {
 function MyFile() {
   const { user } = useUser()
   const { ready } = useIntro()
-  const { theme } = useTheme()
   const toast = useToast()
   const { list: files, setList: setFiles, mutate, online, loaded } = useRemoteList<ApiFile, FileItem>("/api/files", INITIAL_FILES, fromApi, { waitForServer: true })
   const [connected, setConnected] = useState(true)
@@ -79,11 +77,6 @@ function MyFile() {
   const list = useMemo(() => applyFilters(files, filters, subjectOf), [files, filters, subjectOf])
   const current = files.find((f) => f.id === selected) ?? files[0] ?? null
 
-  /* hero parallax */
-  const heroRef = useRef<HTMLDivElement>(null)
-  const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] })
-  const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
-  const heroO = useTransform(scrollYProgress, [0, 1], [1, 0.4])
 
   /* Ctrl/⌘+K + topbar search */
   useEffect(() => {
@@ -204,53 +197,32 @@ function MyFile() {
   }
   const recentSync = files.filter((f) => f.source.kind === "tugas").sort((a, b) => b.ts - a.ts).slice(0, 2)
 
-  const enter = (d: number) => ({
-    initial: { opacity: 0, y: 24, filter: "blur(8px)" },
-    animate: ready ? { opacity: 1, y: 0, filter: "blur(0px)" } : {},
-    transition: { duration: 0.9, delay: d, ease: EASE },
-  })
-
   return (
     <>
       <Topbar crumbs={["Academic Tracker", SEMESTER, "My File"]} />
 
-      {/* ─────────── Hero banner ─────────── */}
-      <motion.section ref={heroRef} {...enter(0.15)} className="relative isolate mb-6 overflow-hidden rounded-xl border border-line">
-        <motion.div aria-hidden style={{ y: heroY, opacity: heroO }} className="absolute inset-0 -z-10 scale-110 [mask-image:linear-gradient(90deg,transparent_0%,#000_45%)]">
-          <ShaderAnimation variant={theme} speed={0.4} />
-        </motion.div>
-        <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,var(--bg-canvas)_20%,color-mix(in_oklab,var(--bg-canvas)_55%,transparent)_60%,transparent)]" />
-        <div className="flex flex-col gap-6 p-6 sm:p-8 lg:flex-row lg:items-end lg:justify-between lg:p-10">
-          <div className="max-w-xl">
-            <motion.p {...enter(0.3)} className="text-sm font-semibold text-brand dark:text-glow">
-              {SEMESTER_LABEL}
-            </motion.p>
-            <h1 className="mt-2 text-[clamp(2.2rem,5vw,3.6rem)] leading-[1] font-extrabold tracking-[-0.04em] text-strong">
-              <SplitReveal text="My File," animateNow={ready} delay={0.35} />
-              <br />
-              <SplitReveal text="rapi dengan" accent="sendirinya." animateNow={ready} delay={0.5} />
-            </h1>
-            <motion.p {...enter(0.7)} className="mt-4 text-sm leading-relaxed text-body sm:text-base">
-              Hai {user.name.split(" ")[0]} — semua materi, soal ujian, dan lampiran tugasmu tersimpan per matkul di Google Drive. Cari, filter, dan pratinjau tanpa pindah halaman.
-            </motion.p>
-          </div>
-          <motion.div {...enter(0.85)} className="flex flex-wrap gap-2">
-            <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.95 }} onClick={() => setCmd(true)} className="glass flex h-12 items-center gap-2 rounded-pill px-5 text-sm font-semibold text-strong">
-              <Search className="size-4" /> Cari cepat
-            </motion.button>
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.95 }}
-              disabled={!connected}
-              onClick={() => setUpload(true)}
-              className="group relative flex h-12 items-center gap-2 overflow-hidden rounded-pill bg-[linear-gradient(135deg,#1D4ED8_0%,#2563EB_45%,#38BDF8_120%)] px-6 text-sm font-semibold text-white shadow-[0_1px_0_0_rgba(255,255,255,0.35)_inset,0_14px_32px_-10px_rgba(37,99,235,0.8)] disabled:opacity-50"
-            >
-              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-shine bg-gradient-to-r from-transparent via-white/40 to-transparent" />
+      {/* ─────────── Header (ringkas) ─────────── */}
+      <PageHeader
+        eyebrow={SEMESTER_LABEL}
+        title="My File"
+        accent="rapi otomatis."
+        subtitle={
+          <>
+            Hai {user.name.split(" ")[0]} · <span className="num">{files.length} file</span> · {connected ? "tersinkron dengan Google Drive" : "Google Drive belum terhubung"}
+          </>
+        }
+        actions={
+          <>
+            <HeaderSecondary onClick={() => setCmd(true)} aria-label="Cari cepat (Ctrl+K)">
+              <Search className="size-4" /> <span className="hidden sm:inline">Cari cepat</span>
+              <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body lg:block">Ctrl K</kbd>
+            </HeaderSecondary>
+            <HeaderPrimary disabled={!connected} onClick={() => setUpload(true)}>
               <UploadCloud className="size-[18px] transition-transform group-hover:-translate-y-0.5" /> Upload File
-            </motion.button>
-          </motion.div>
-        </div>
-      </motion.section>
+            </HeaderPrimary>
+          </>
+        }
+      />
 
       <AnimatePresence mode="wait">
         {!connected ? (
@@ -267,7 +239,7 @@ function MyFile() {
         ) : (
           <motion.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             {/* ─────────── Drive + stats bento ─────────── */}
-            <motion.section variants={staggerParent(0.08, ready ? 0.9 : 0)} initial="hidden" animate={ready ? "show" : "hidden"} className="mb-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <motion.section variants={staggerParent(0.08, ready ? 0.4 : 0)} initial="hidden" animate={ready ? "show" : "hidden"} className="mb-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <motion.div variants={fadeUp} className="md:row-span-2 xl:col-span-2">
                 <DriveCard
                   files={files}
