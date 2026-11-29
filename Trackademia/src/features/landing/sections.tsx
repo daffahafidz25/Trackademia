@@ -19,6 +19,7 @@ import {
   Bell,
   Target,
 } from "lucide-react"
+import { ssoLoginUrl } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { CTAButton, EASE, Eyebrow, Logo, Reveal, SectionHeading, SplitReveal, fadeUp, staggerParent } from "@/components/shared/primitives"
 
@@ -385,7 +386,7 @@ export function FinalCTA() {
             </p>
           </Reveal>
           <Reveal delay={0.25} className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <CTAButton size="lg" magnetic href="/my-file">
+            <CTAButton size="lg" magnetic href={ssoLoginUrl()}>
               <ShieldCheck className="size-[18px]" /> Masuk dengan SSO UI
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-1" />
             </CTAButton>

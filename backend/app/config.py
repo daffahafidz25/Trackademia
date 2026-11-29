@@ -37,5 +37,21 @@ class Settings:
     #: seed demo data (user Nadia + contoh jadwal & file) on first start
     seed_demo: bool = os.getenv("SEED_DEMO", "1") == "1"
 
+    # ── SSO UI (CAS) ──
+    #: endpoint CAS SSO UI (cas2 = membawa atribut nama, npm, dll.)
+    sso_cas_url: str = os.getenv("SSO_CAS_URL", "https://sso.ui.ac.id/cas2").rstrip("/")
+    #: URL publik backend ini (dipakai membentuk `service` CAS: <BACKEND_URL>/api/auth/callback)
+    backend_url: str = os.getenv("BACKEND_URL", "http://localhost:8000").rstrip("/")
+    #: URL front-end; user dikembalikan ke sini setelah login
+    frontend_url: str = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    #: kunci penanda tangan cookie sesi — WAJIB diganti di production (string acak panjang)
+    secret_key: str = os.getenv("SECRET_KEY", "dev-only-change-me")
+    session_days: int = int(os.getenv("SESSION_DAYS", "7"))
+    #: cookie lintas domain (front-end & backend beda situs) butuh COOKIE_SAMESITE=none + COOKIE_SECURE=1
+    cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax")
+    cookie_secure: bool = os.getenv("COOKIE_SECURE", "0") == "1"
+    #: 1 = request tanpa login dianggap akun demo (mode dev lama); set 0 di production
+    allow_demo_user: bool = os.getenv("ALLOW_DEMO_USER", "1") == "1"
+
 
 settings = Settings()

@@ -24,6 +24,7 @@ import { MiniPlayer } from "@/features/focus-timer/mini-player"
 import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
+import { UserProvider, useUser } from "@/components/shared/user"
 
 export const COMMAND_EVENT = "trackademia:command"
 
@@ -37,11 +38,10 @@ const NAV: NavItem[] = [
   { key: "wrapped", label: "Semester Wrapped", icon: Sparkles },
 ]
 
-export const USER = { name: "Nadia Rahma", initials: "NR", major: "Ilmu Komputer · 2025" }
-
 /* ───────────────────────────── App intro (short) ───────────────────────────── */
 function AppIntro() {
   const { setReady } = useIntro()
+  const { user } = useUser()
   const [phase, setPhase] = useState<"load" | "exit" | "done">("load")
   const p = useMotionValue(0)
   const width = useTransform(p, [0, 100], ["0%", "100%"])
@@ -78,7 +78,7 @@ function AppIntro() {
       <motion.div className="relative flex flex-col items-center gap-5" animate={phase === "exit" ? { scale: 0.9, opacity: 0 } : {}} transition={{ duration: 0.4 }}>
         <LogoMark draw className="size-14" />
         <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, ease: EASE }} className="text-lg font-bold tracking-tight text-strong">
-          Halo, {USER.name.split(" ")[0]} <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang lagi.</span>
+          Halo, {user.name.split(" ")[0]} <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang lagi.</span>
         </motion.p>
         <div className="w-56">
           <div className="h-[3px] overflow-hidden rounded-full bg-line">
@@ -94,6 +94,7 @@ function AppIntro() {
 /* ───────────────────────────── Sidebar (desktop 260 / tablet rail 72) ───────────────────────────── */
 function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => void }) {
   const { ready } = useIntro()
+  const { user, logout } = useUser()
   const [hover, setHover] = useState<string | null>(null)
   return (
     <motion.aside
@@ -176,14 +177,14 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
           <span className="hidden lg:block">Pengaturan</span>
         </button>
         <div className="flex items-center justify-center gap-3 rounded-md p-1.5 lg:justify-start lg:p-2">
-          <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{USER.initials}</span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
           <div className="hidden min-w-0 flex-1 lg:block">
-            <p className="truncate text-sm font-bold text-strong">{USER.name}</p>
-            <p className="truncate text-[11px] text-subtle">{USER.major}</p>
+            <p className="truncate text-sm font-bold text-strong">{user.name}</p>
+            <p className="truncate text-[11px] text-subtle">{user.major}</p>
           </div>
-          <Link href="/" aria-label="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid">
+          <button type="button" onClick={logout} aria-label="Keluar" title="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid">
             <LogOut className="size-4" />
-          </Link>
+          </button>
         </div>
       </div>
     </motion.aside>
@@ -321,9 +322,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     <IntroProvider>
       <ToastProvider>
         <BackendProvider>
-          <CoursesProvider>
-            <ShellInner>{children}</ShellInner>
-          </CoursesProvider>
+          <UserProvider>
+            <CoursesProvider>
+              <ShellInner>{children}</ShellInner>
+            </CoursesProvider>
+          </UserProvider>
         </BackendProvider>
       </ToastProvider>
     </IntroProvider>

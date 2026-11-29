@@ -7,7 +7,8 @@ import { ShaderAnimation } from "@/components/ui/shader-animation"
 import { useTheme } from "@/components/shared/theme-provider"
 import { EASE, Reveal, SpotlightCard, SplitReveal, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
-import { COMMAND_EVENT, Topbar, USER } from "@/components/layout/app-shell"
+import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
+import { useUser } from "@/components/shared/user"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
 import { api } from "@/lib/api"
@@ -61,6 +62,7 @@ export function SchedulePage() {
 }
 
 function Schedule() {
+  const { user } = useUser()
   const { course, courses } = useSchedCatalog()
   const { ready } = useIntro()
   const { theme } = useTheme()
@@ -247,7 +249,7 @@ function Schedule() {
               <SplitReveal text="tanpa" accent="bentrok." animateNow={ready} delay={0.5} />
             </h1>
             <motion.p {...enter(0.7)} className="mt-4 text-sm leading-relaxed text-body sm:text-base">
-              Hai {USER.name.split(" ")[0]} — semua kuliah, praktikum, dan tutorial semester ini ada di sini. Bentrok terdeteksi otomatis, pengingat bisa diatur per kelas, dan semuanya tersinkron ke Google Calendar.
+              Hai {user.name.split(" ")[0]} — semua kuliah, praktikum, dan tutorial semester ini ada di sini. Bentrok terdeteksi otomatis, pengingat bisa diatur per kelas, dan semuanya tersinkron ke Google Calendar.
             </motion.p>
             <motion.div {...enter(0.85)} className="mt-6 flex flex-wrap gap-2">
               <motion.button

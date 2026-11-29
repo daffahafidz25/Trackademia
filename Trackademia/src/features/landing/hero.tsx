@@ -3,6 +3,7 @@
 import { useRef } from "react"
 import { motion, useScroll, useTransform } from "motion/react"
 import { ArrowRight, PlayCircle, ShieldCheck, Sparkles } from "lucide-react"
+import { ssoLoginUrl } from "@/lib/api"
 import { ShaderAnimation } from "@/components/ui/shader-animation"
 import { useTheme } from "@/components/shared/theme-provider"
 import { CTAButton, EASE, SplitReveal, useIntro } from "@/components/shared/primitives"
@@ -78,7 +79,7 @@ export function Hero() {
           </motion.p>
 
           <motion.div {...enter(0.9)} className="mt-10 flex flex-col items-center gap-3 sm:flex-row">
-            <CTAButton size="lg" magnetic href="/my-file">
+            <CTAButton size="lg" magnetic href={ssoLoginUrl()}>
               <ShieldCheck className="size-[18px]" />
               Masuk dengan SSO UI
               <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
