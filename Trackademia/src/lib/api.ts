@@ -2,6 +2,9 @@
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
 
+/** Halaman login SSO UI (backend mengarahkan ke sso.ui.ac.id, lalu kembali ke `next`). */
+export const ssoLoginUrl = (next = "/jadwal") => `${API_URL}/api/auth/login?next=${encodeURIComponent(next)}`
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -25,6 +28,7 @@ export async function api<T>(path: string, init: Omit<RequestInit, "body"> & { j
   try {
     res = await fetch(API_URL + path, {
       ...rest,
+      credentials: "include", // cookie sesi SSO
       headers: json !== undefined ? { "Content-Type": "application/json", ...headers } : headers,
       body: json !== undefined ? JSON.stringify(json) : rest.body,
     })
@@ -43,6 +47,7 @@ export function uploadForm<T>(path: string, form: FormData, onProgress?: (pct: n
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("POST", API_URL + path)
+    xhr.withCredentials = true
     xhr.responseType = "json"
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 100))
     xhr.onload = () => {

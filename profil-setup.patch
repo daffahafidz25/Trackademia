@@ -1,0 +1,725 @@
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/Trackademia/src/app/(app)/profil/page.tsx Trackademia-dewa/Trackademia/src/app/(app)/profil/page.tsx
+--- a/Trackademia/src/app/(app)/profil/page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ b/Trackademia/src/app/(app)/profil/page.tsx	2026-11-29 04:47:13.867679879 +0000
+@@ -0,0 +1,11 @@
++import type { Metadata } from "next"
++import { ProfilePage } from "@/features/profile/profile-page"
++
++export const metadata: Metadata = {
++  title: "Profil — Trackademia",
++  description: "Atur username, bio, dan info kuliahmu di Trackademia.",
++}
++
++export default function Page() {
++  return <ProfilePage />
++}
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/Trackademia/src/components/layout/app-shell.tsx Trackademia-dewa/Trackademia/src/components/layout/app-shell.tsx
+--- a/Trackademia/src/components/layout/app-shell.tsx	2026-11-29 04:48:36.472923462 +0000
++++ b/Trackademia/src/components/layout/app-shell.tsx	2026-11-29 04:47:14.060019029 +0000
+@@ -177,11 +177,13 @@
+           <span className="hidden lg:block">Pengaturan</span>
+         </button>
+         <div className="flex items-center justify-center gap-3 rounded-md p-1.5 lg:justify-start lg:p-2">
+-          <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
+-          <div className="hidden min-w-0 flex-1 lg:block">
+-            <p className="truncate text-sm font-bold text-strong">{user.name}</p>
+-            <p className="truncate text-[11px] text-subtle">{user.major}</p>
+-          </div>
++          <Link href="/profil" aria-label="Profil saya" title="Profil saya" className="flex min-w-0 flex-1 items-center justify-center gap-3 rounded-md lg:justify-start">
++            <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
++            <div className="hidden min-w-0 flex-1 lg:block">
++              <p className="truncate text-sm font-bold text-strong">{user.name}</p>
++              <p className="truncate text-[11px] text-subtle">{user.handle ? `@${user.handle}` : user.major}</p>
++            </div>
++          </Link>
+           <button type="button" onClick={logout} aria-label="Keluar" title="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid">
+             <LogOut className="size-4" />
+           </button>
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/Trackademia/src/components/shared/user.tsx Trackademia-dewa/Trackademia/src/components/shared/user.tsx
+--- a/Trackademia/src/components/shared/user.tsx	2026-11-29 04:48:36.473124362 +0000
++++ b/Trackademia/src/components/shared/user.tsx	2026-11-29 04:47:13.864139242 +0000
+@@ -1,36 +1,76 @@
+ "use client"
+ 
+-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
+-import { useRouter } from "next/navigation"
++import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
++import { usePathname, useRouter } from "next/navigation"
+ import { ApiError, api, ssoLoginUrl } from "@/lib/api"
+ 
+-export type User = { name: string; initials: string; major: string; username: string }
++export const PROFILE_PATH = "/profil"
+ 
+-const DEMO: User = { name: "Nadia Rahma", initials: "NR", major: "Ilmu Komputer · 2025", username: "nadia.rahma" }
+-const initialsOf = (name: string) =>
++export type ApiUser = {
++  username: string
++  name: string
++  major: string
++  handle: string | null
++  bio: string
++  angkatan: number | null
++  profileDone: boolean
++}
++export type User = ApiUser & { initials: string }
++
++export const initialsOf = (name: string) =>
+   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?"
++export const toUser = (u: ApiUser): User => ({ ...u, initials: initialsOf(u.name) })
++
++/** Akun contoh: dipakai saat backend offline, supaya front-end tetap bisa dibuka (mode demo). */
++const DEMO: User = toUser({
++  username: "nadia.rahma",
++  name: "Nadia Rahma",
++  major: "Ilmu Komputer · 2025",
++  handle: "nadia",
++  bio: "",
++  angkatan: 2025,
++  profileDone: true,
++})
+ 
+-type Ctx = { user: User; logout: () => Promise<void> }
+-const UserCtx = createContext<Ctx>({ user: DEMO, logout: async () => {} })
++type Ctx = { user: User; loaded: boolean; setUser: (u: ApiUser) => void; logout: () => Promise<void> }
++const UserCtx = createContext<Ctx>({ user: DEMO, loaded: true, setUser: () => {}, logout: async () => {} })
+ export const useUser = () => useContext(UserCtx)
+ 
+-/** Memuat user yang login. 401 -> kirim ke login SSO UI; backend mati -> tetap pakai data demo (mode offline). */
++/**
++ * Memuat user yang login dari /api/auth/me.
++ * - 401 -> kirim ke login SSO UI
++ * - profil belum di-setup (username kosong) -> paksa ke halaman Profil dulu
++ * - backend mati -> tetap pakai akun demo (mode offline)
++ */
+ export function UserProvider({ children }: { children: ReactNode }) {
+-  const [user, setUser] = useState<User>(DEMO)
++  const [user, setUserState] = useState<User>(DEMO)
++  const [loaded, setLoaded] = useState(false)
+   const router = useRouter()
++  const pathname = usePathname()
+ 
+   useEffect(() => {
+     let cancelled = false
+-    api<{ username: string; name: string; major: string }>("/api/auth/me")
+-      .then((u) => !cancelled && setUser({ username: u.username, name: u.name, major: u.major, initials: initialsOf(u.name) }))
++    api<ApiUser>("/api/auth/me")
++      .then((u) => {
++        if (cancelled) return
++        setUserState(toUser(u))
++        setLoaded(true)
++      })
+       .catch((e) => {
++        if (cancelled) return
+         if (e instanceof ApiError && e.status === 401) window.location.assign(ssoLoginUrl(window.location.pathname))
++        else setLoaded(true) // offline -> akun demo
+       })
+     return () => {
+       cancelled = true
+     }
+   }, [])
+ 
++  useEffect(() => {
++    if (loaded && !user.profileDone && pathname !== PROFILE_PATH) router.replace(PROFILE_PATH)
++  }, [loaded, user.profileDone, pathname, router])
++
++  const setUser = useCallback((u: ApiUser) => setUserState(toUser(u)), [])
+   const logout = useCallback(async () => {
+     try {
+       await api("/api/auth/logout", { method: "POST" })
+@@ -39,5 +79,6 @@
+     }
+   }, [router])
+ 
+-  return <UserCtx.Provider value={{ user, logout }}>{children}</UserCtx.Provider>
++  const value = useMemo(() => ({ user, loaded, setUser, logout }), [user, loaded, setUser, logout])
++  return <UserCtx.Provider value={value}>{children}</UserCtx.Provider>
+ }
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/Trackademia/src/features/profile/profile-page.tsx Trackademia-dewa/Trackademia/src/features/profile/profile-page.tsx
+--- a/Trackademia/src/features/profile/profile-page.tsx	1970-01-01 00:00:00.000000000 +0000
++++ b/Trackademia/src/features/profile/profile-page.tsx	2026-11-29 04:47:13.868655461 +0000
+@@ -0,0 +1,233 @@
++"use client"
++
++import { useEffect, useState, type ReactNode } from "react"
++import { AnimatePresence, motion } from "motion/react"
++import { AtSign, Check, GraduationCap, LoaderCircle, X } from "lucide-react"
++import { useRouter } from "next/navigation"
++import { Topbar } from "@/components/layout/app-shell"
++import { EASE } from "@/components/shared/primitives"
++import { useToast } from "@/components/shared/toast"
++import { initialsOf, useUser, type ApiUser } from "@/components/shared/user"
++import { ApiError, api, errorText } from "@/lib/api"
++import { cn } from "@/lib/utils"
++
++const BIO_MAX = 280
++const HANDLE_RE = /^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$/
++const field = "h-11 w-full min-w-0 rounded-md border border-line bg-[var(--bg-surface-solid)] px-3 text-sm text-strong outline-none placeholder:text-subtle focus:border-brand"
++
++/** Saran username dari identitas SSO (mis. "budi.santoso" -> "budi.santoso"), dibersihkan agar lolos aturan format. */
++const suggestHandle = (sso: string) => sso.toLowerCase().replace(/[^a-z0-9._]/g, "").replace(/[._]{2,}/g, ".").replace(/^[._]+|[._]+$/g, "").slice(0, 20)
++
++type Check = { state: "idle" | "checking" | "ok" | "bad"; msg?: string }
++
++function Label({ children, hint, htmlFor }: { children: ReactNode; hint?: ReactNode; htmlFor: string }) {
++  return (
++    <div className="mb-1.5 flex items-baseline justify-between gap-3">
++      <label htmlFor={htmlFor} className="text-xs font-semibold text-strong">
++        {children}
++      </label>
++      {hint && <span className="text-[11px] text-subtle">{hint}</span>}
++    </div>
++  )
++}
++
++export function ProfilePage() {
++  const { user, loaded } = useUser()
++  // key: form dibuat ulang saat data user sampai dari server, supaya terisi nilai asli (bukan akun demo sementara)
++  return (
++    <>
++      <Topbar crumbs={["Akun", "Profil"]} search="Cari…" />
++      {loaded ? <ProfileForm key={user.username} /> : <div className="mx-auto h-96 max-w-4xl animate-pulse rounded-xl bg-muted/50" aria-hidden />}
++    </>
++  )
++}
++
++function ProfileForm() {
++  const { user, setUser } = useUser()
++  const toast = useToast()
++  const router = useRouter()
++  const setup = !user.profileDone
++
++  const [name, setName] = useState(user.name)
++  const [handle, setHandle] = useState(user.handle ?? suggestHandle(user.username))
++  const [bio, setBio] = useState(user.bio)
++  const [major, setMajor] = useState(user.major)
++  const [angkatan, setAngkatan] = useState(user.angkatan ? String(user.angkatan) : "")
++  const [touched, setTouched] = useState(false)
++  const [saving, setSaving] = useState(false)
++  const [serverErr, setServerErr] = useState<string | null>(null)
++  const [check, setCheck] = useState<Check>({ state: "idle" })
++
++  const h = handle.trim().replace(/^@/, "").toLowerCase()
++  const nameErr = name.trim().length < 2 ? "Nama minimal 2 karakter." : null
++  const handleErr = !HANDLE_RE.test(h) ? "3–20 karakter: huruf kecil, angka, titik, atau garis bawah." : null
++  const yr = Number(angkatan)
++  const angkatanErr = angkatan && (!/^\d{4}$/.test(angkatan) || yr < 2000 || yr > 2100) ? "Isi 4 digit, mis. 2025." : null
++
++  // cek ketersediaan username (debounce) — format dicek lokal dulu agar tidak membanjiri server
++  useEffect(() => {
++    if (!h || h === user.handle) return
++    if (handleErr) return
++    let cancelled = false
++    const t = setTimeout(() => {
++      if (!cancelled) setCheck({ state: "checking" })
++      api<{ available: boolean; reason: string | null }>(`/api/profile/handle-available?handle=${encodeURIComponent(h)}`)
++        .then((r) => !cancelled && setCheck(r.available ? { state: "ok" } : { state: "bad", msg: r.reason ?? "Username tidak tersedia." }))
++        .catch(() => !cancelled && setCheck({ state: "idle" })) // gagal cek -> biarkan server memutuskan saat simpan
++    }, 450)
++    return () => {
++      cancelled = true
++      clearTimeout(t)
++    }
++  }, [h, handleErr, user.handle])
++
++  const handleStatus: Check = !h ? { state: "idle" } : h === user.handle ? { state: "ok" } : handleErr ? { state: "bad", msg: handleErr } : check
++  const blocked = !!nameErr || !!handleErr || !!angkatanErr || handleStatus.state === "bad" || handleStatus.state === "checking"
++
++  const submit = async () => {
++    setTouched(true)
++    setServerErr(null)
++    if (blocked) return
++    setSaving(true)
++    try {
++      const saved = await api<ApiUser>("/api/profile", {
++        method: "PUT",
++        json: { name: name.trim(), handle: h, bio: bio.trim() || null, major: major.trim() || null, angkatan: angkatan ? yr : null },
++      })
++      setUser(saved)
++      toast({ tone: "success", title: setup ? "Profil siap!" : "Profil disimpan", desc: setup ? `Selamat datang, @${saved.handle}.` : "Perubahanmu sudah tersimpan." })
++      if (setup) router.replace("/jadwal")
++    } catch (e) {
++      if (e instanceof ApiError && e.status === 409) setCheck({ state: "bad", msg: e.message })
++      else setServerErr(errorText(e))
++    } finally {
++      setSaving(false)
++    }
++  }
++
++  const enter = (d: number) => ({ initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.6, ease: EASE, delay: d } })
++
++  return (
++    <div className="mx-auto max-w-4xl">
++      <motion.header {...enter(0.05)} className="mb-8">
++        <p className="text-sm font-semibold text-brand dark:text-glow">{setup ? "Langkah terakhir" : "Akun"}</p>
++        <h1 className="mt-2 text-[clamp(2rem,4.5vw,3rem)] leading-[1.05] font-extrabold tracking-[-0.04em] text-strong">{setup ? "Lengkapi profilmu" : "Profil"}</h1>
++        <p className="mt-3 max-w-xl text-sm leading-relaxed text-body sm:text-base">
++          {setup ? "Kamu masuk lewat SSO UI. Pilih username dan ceritakan sedikit tentangmu — bisa diubah kapan saja." : "Ubah username, bio, dan info kuliahmu. Akun SSO UI-mu tidak terpengaruh."}
++        </p>
++      </motion.header>
++
++      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
++        <motion.form
++          {...enter(0.15)}
++          noValidate
++          onSubmit={(e) => {
++            e.preventDefault()
++            submit()
++          }}
++          className="surface space-y-5 rounded-xl p-5 sm:p-7"
++        >
++          <div>
++            <Label htmlFor="p-name">Nama tampilan</Label>
++            <input id="p-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-invalid={touched && !!nameErr} className={cn(field, touched && nameErr && "border-mk-rose")} />
++            {touched && nameErr && <p className="mt-1.5 text-xs text-mk-rose">{nameErr}</p>}
++          </div>
++
++          <div>
++            <Label htmlFor="p-handle" hint="Username unik, dipakai di Trackademia">
++              Username
++            </Label>
++            <div className="relative">
++              <AtSign aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
++              <input
++                id="p-handle"
++                value={handle}
++                maxLength={21}
++                onChange={(e) => setHandle(e.target.value)}
++                autoCapitalize="none"
++                autoCorrect="off"
++                spellCheck={false}
++                autoComplete="off"
++                aria-invalid={handleStatus.state === "bad"}
++                aria-describedby="p-handle-status"
++                className={cn(field, "pr-10 pl-9", handleStatus.state === "bad" && "border-mk-rose", handleStatus.state === "ok" && "border-mk-emerald")}
++              />
++              <span aria-hidden className="absolute top-1/2 right-3 -translate-y-1/2">
++                {handleStatus.state === "checking" && <LoaderCircle className="size-4 animate-spin text-subtle" />}
++                {handleStatus.state === "ok" && <Check className="size-4 text-mk-emerald" />}
++                {handleStatus.state === "bad" && <X className="size-4 text-mk-rose" />}
++              </span>
++            </div>
++            <p id="p-handle-status" role="status" className={cn("mt-1.5 min-h-4 text-xs", handleStatus.state === "bad" ? "text-mk-rose" : handleStatus.state === "ok" ? "text-mk-emerald" : "text-subtle")}>
++              {handleStatus.state === "bad" ? handleStatus.msg : handleStatus.state === "ok" ? `@${h} tersedia.` : handleStatus.state === "checking" ? "Mengecek…" : "Huruf kecil, angka, titik, atau garis bawah."}
++            </p>
++          </div>
++
++          <div>
++            <Label htmlFor="p-bio" hint={`${bio.length}/${BIO_MAX}`}>
++              Bio <span className="font-normal text-subtle">(opsional)</span>
++            </Label>
++            <textarea id="p-bio" value={bio} maxLength={BIO_MAX} rows={4} onChange={(e) => setBio(e.target.value)} placeholder="Mis. Mahasiswa Ilmu Komputer, suka belajar sambil ngopi." className={cn(field, "h-auto resize-none py-2.5 leading-relaxed")} />
++          </div>
++
++          <div className="grid gap-5 sm:grid-cols-[1fr_140px]">
++            <div>
++              <Label htmlFor="p-major">
++                Program studi <span className="font-normal text-subtle">(opsional)</span>
++              </Label>
++              <input id="p-major" value={major} maxLength={120} onChange={(e) => setMajor(e.target.value)} placeholder="Ilmu Komputer" className={field} />
++            </div>
++            <div>
++              <Label htmlFor="p-angkatan">
++                Angkatan <span className="font-normal text-subtle">(opsional)</span>
++              </Label>
++              <input id="p-angkatan" value={angkatan} inputMode="numeric" maxLength={4} onChange={(e) => setAngkatan(e.target.value.replace(/\D/g, ""))} placeholder="2025" aria-invalid={touched && !!angkatanErr} className={cn(field, "num", touched && angkatanErr && "border-mk-rose")} />
++              {touched && angkatanErr && <p className="mt-1.5 text-xs text-mk-rose">{angkatanErr}</p>}
++            </div>
++          </div>
++
++          <AnimatePresence>
++            {serverErr && (
++              <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} role="alert" className="rounded-md border border-mk-rose/30 bg-mk-rose/10 px-3 py-2 text-sm text-mk-rose">
++                {serverErr}
++              </motion.p>
++            )}
++          </AnimatePresence>
++
++          <div className="flex items-center justify-end gap-3 pt-1">
++            <motion.button
++              type="submit"
++              disabled={saving}
++              whileHover={{ scale: saving ? 1 : 1.03 }}
++              whileTap={{ scale: saving ? 1 : 0.96 }}
++              className="relative flex h-12 items-center gap-2 overflow-hidden rounded-pill bg-[linear-gradient(135deg,#1D4ED8_0%,#2563EB_45%,#38BDF8_120%)] px-7 text-sm font-semibold text-white shadow-[0_1px_0_0_rgba(255,255,255,0.35)_inset,0_14px_32px_-10px_rgba(37,99,235,0.8)] disabled:opacity-60"
++            >
++              {saving && <LoaderCircle className="size-4 animate-spin" />}
++              {saving ? "Menyimpan…" : setup ? "Simpan & mulai" : "Simpan perubahan"}
++            </motion.button>
++          </div>
++        </motion.form>
++
++        {/* pratinjau kartu profil */}
++        <motion.aside {...enter(0.25)} aria-label="Pratinjau profil" className="lg:sticky lg:top-24 lg:self-start">
++          <p className="mb-2 text-[10px] font-bold tracking-[0.12em] text-subtle uppercase">Pratinjau</p>
++          <div className="surface rounded-xl p-5">
++            <span className="grid size-16 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xl font-bold text-white">{initialsOf(name.trim() || user.name)}</span>
++            <p className="mt-4 truncate text-lg font-bold tracking-tight text-strong">{name.trim() || "Nama kamu"}</p>
++            <p className="truncate text-sm text-brand dark:text-glow">@{h || "username"}</p>
++            <p className={cn("mt-3 text-sm leading-relaxed break-words", bio.trim() ? "text-body" : "text-subtle")}>{bio.trim() || "Bio-mu akan tampil di sini."}</p>
++            {(major.trim() || angkatan) && (
++              <p className="mt-4 flex items-center gap-2 border-t border-line pt-3 text-xs text-subtle">
++                <GraduationCap className="size-4 shrink-0" />
++                <span className="truncate">{[major.trim(), angkatan && `Angkatan ${angkatan}`].filter(Boolean).join(" · ")}</span>
++              </p>
++            )}
++          </div>
++          <p className="mt-3 text-[11px] leading-relaxed text-subtle">
++            Masuk sebagai <span className="num font-semibold text-body">{user.username}</span> lewat SSO UI.
++          </p>
++        </motion.aside>
++      </div>
++    </div>
++  )
++}
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/db.py Trackademia-dewa/backend/app/db.py
+--- a/backend/app/db.py	2026-11-25 04:41:48.000000000 +0000
++++ b/backend/app/db.py	2026-11-29 04:45:56.290531728 +0000
+@@ -2,7 +2,7 @@
+ 
+ from collections.abc import Iterator
+ 
+-from sqlalchemy import create_engine, event
++from sqlalchemy import create_engine, event, inspect, text
+ from sqlalchemy.engine import Engine
+ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+ 
+@@ -35,3 +35,24 @@
+         yield db
+     finally:
+         db.close()
++
++
++def ensure_columns(eng: Engine) -> None:
++    """
++    Migrasi ringan tanpa Alembic: `create_all` hanya membuat tabel BARU, jadi kolom yang ditambahkan ke model
++    setelah database terlanjur dibuat (mis. profil user) ditambahkan di sini lewat ALTER TABLE.
++    Hanya menambah kolom (nullable) — tidak pernah menghapus/mengubah. Kalau tim pindah ke Alembic, hapus fungsi ini.
++    """
++    insp = inspect(eng)
++    with eng.begin() as conn:
++        for table in Base.metadata.sorted_tables:
++            if not insp.has_table(table.name):
++                continue
++            have = {c["name"] for c in insp.get_columns(table.name)}
++            for col in table.columns:
++                if col.name in have:
++                    continue
++                ddl = col.type.compile(dialect=eng.dialect)
++                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
++                if col.unique:  # SQLite tidak bisa ADD COLUMN ... UNIQUE, jadi pakai unique index terpisah
++                    conn.execute(text(f'CREATE UNIQUE INDEX IF NOT EXISTS "uq_{table.name}_{col.name}" ON "{table.name}" ("{col.name}")'))
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/deps.py Trackademia-dewa/backend/app/deps.py
+--- a/backend/app/deps.py	2026-11-29 04:48:36.474374767 +0000
++++ b/backend/app/deps.py	2026-11-29 04:45:56.291741446 +0000
+@@ -36,6 +36,9 @@
+         db.add(user)
+         db.flush()
+         seed_user(db, user)
++    if user.handle is None:  # DB demo lama dibuat sebelum fitur profil ada
++        user.handle, user.bio, user.angkatan = DEMO_USER["handle"], DEMO_USER["bio"], DEMO_USER["angkatan"]
++        db.commit()
+     return user
+ 
+ 
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/main.py Trackademia-dewa/backend/app/main.py
+--- a/backend/app/main.py	2026-11-29 04:48:36.474442570 +0000
++++ b/backend/app/main.py	2026-11-29 04:45:56.291123256 +0000
+@@ -7,15 +7,16 @@
+ 
+ from . import auth
+ from .config import settings
+-from .db import Base, engine
++from .db import Base, engine, ensure_columns
+ from .deps import CurrentUser
+-from .routers import catalog, files, schedule
++from .routers import catalog, files, profile, schedule
+ from .schemas import UserOut
+ 
+ 
+ @asynccontextmanager
+ async def lifespan(_app: FastAPI):
+     Base.metadata.create_all(engine)
++    ensure_columns(engine)
+     settings.upload_dir.mkdir(parents=True, exist_ok=True)
+     yield
+ 
+@@ -38,6 +39,7 @@
+ app.include_router(catalog.router)
+ app.include_router(files.router)
+ app.include_router(schedule.router)
++app.include_router(profile.router)
+ 
+ 
+ @app.get("/api/health", tags=["sistem"])
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/models.py Trackademia-dewa/backend/app/models.py
+--- a/backend/app/models.py	2026-11-25 04:41:48.000000000 +0000
++++ b/backend/app/models.py	2026-11-29 04:45:56.290066062 +0000
+@@ -22,6 +22,16 @@
+     major: Mapped[str] = mapped_column(String(120), default="")
+     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+ 
++    # ── profil (diisi user lewat halaman Profil; semuanya nullable agar DB lama bisa di-ALTER) ──
++    #: username publik pilihan user (huruf kecil) — BEDA dari `username` (identitas SSO). None = profil belum di-setup.
++    handle: Mapped[str | None] = mapped_column(String(20), unique=True)
++    bio: Mapped[str | None] = mapped_column(String(280))
++    angkatan: Mapped[int | None] = mapped_column(Integer)
++
++    @property
++    def profile_done(self) -> bool:
++        return self.handle is not None
++
+ 
+ class Course(Base):
+     """Mata kuliah — shared by My File (folders) and Jadwal Kuliah."""
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/routers/profile.py Trackademia-dewa/backend/app/routers/profile.py
+--- a/backend/app/routers/profile.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/app/routers/profile.py	2026-11-29 04:45:56.315568325 +0000
+@@ -0,0 +1,54 @@
++"""Profil user: setup pertama setelah login SSO UI + ubah profil."""
++
++from fastapi import APIRouter, HTTPException
++from pydantic import TypeAdapter, ValidationError
++from sqlalchemy import select
++from sqlalchemy.exc import IntegrityError
++
++from ..deps import DB, CurrentUser
++from ..models import User
++from ..schemas import Handle, HandleCheck, ProfileIn, UserOut
++
++router = APIRouter(prefix="/api/profile", tags=["profil"])
++
++_handle_adapter = TypeAdapter(Handle)
++
++
++def _taken(db: DB, handle: str, exclude_id: int) -> bool:
++    return db.scalar(select(User.id).where(User.handle == handle, User.id != exclude_id)) is not None
++
++
++@router.get("", response_model=UserOut)
++def get_profile(user: CurrentUser):
++    return user
++
++
++@router.get("/handle-available", response_model=HandleCheck)
++def handle_available(handle: str, db: DB, user: CurrentUser):
++    """Cek username untuk umpan balik langsung di form (aturan format sama dengan saat simpan)."""
++    try:
++        clean = _handle_adapter.validate_python(handle)
++    except ValidationError as e:
++        msg = e.errors()[0]["msg"].replace("Value error, ", "")
++        return HandleCheck(handle=handle, available=False, reason=msg)
++    if _taken(db, clean, user.id):
++        return HandleCheck(handle=clean, available=False, reason=f"@{clean} sudah dipakai.")
++    return HandleCheck(handle=clean, available=True)
++
++
++@router.put("", response_model=UserOut)
++def save_profile(body: ProfileIn, db: DB, user: CurrentUser):
++    """Simpan profil (dipakai untuk setup pertama maupun edit). Username SSO tidak berubah."""
++    if _taken(db, body.handle, user.id):
++        raise HTTPException(409, f"Username @{body.handle} sudah dipakai. Coba yang lain.")
++    user.name = body.name
++    user.handle = body.handle
++    user.bio = body.bio
++    user.major = body.major or ""
++    user.angkatan = body.angkatan
++    try:
++        db.commit()
++    except IntegrityError:  # dua orang rebutan username yang sama di waktu bersamaan
++        db.rollback()
++        raise HTTPException(409, f"Username @{body.handle} sudah dipakai. Coba yang lain.")
++    return user
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/schemas.py Trackademia-dewa/backend/app/schemas.py
+--- a/backend/app/schemas.py	2026-11-25 04:41:48.000000000 +0000
++++ b/backend/app/schemas.py	2026-11-29 04:45:56.315424107 +0000
+@@ -4,7 +4,7 @@
+ from datetime import datetime
+ from typing import Annotated, Literal
+ 
+-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
++from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+ from pydantic.alias_generators import to_camel
+ 
+ #: the 8 curated palette tokens from the Design Brief — custom labels must use one of these
+@@ -52,9 +52,62 @@
+ # ───────────────────────────── user ─────────────────────────────
+ class UserOut(Model):
+     id: int
++    #: identitas SSO UI (tetap, tidak bisa diubah)
+     username: str
+     name: str
+     major: str
++    #: username publik pilihan user; None = profil belum di-setup
++    handle: str | None = None
++    bio: str = ""
++    angkatan: int | None = None
++    profile_done: bool = False
++
++    @field_validator("bio", mode="before")
++    @classmethod
++    def _bio_none(cls, v):
++        return v or ""
++
++
++RESERVED_HANDLES = frozenset(
++    {"admin", "administrator", "api", "app", "auth", "login", "logout", "me", "profil", "profile", "settings",
++     "pengaturan", "support", "help", "trackademia", "root", "system", "null", "undefined", "jadwal", "my-file"}
++)
++_HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$")
++
++
++def _handle(v: str) -> str:
++    v = v.strip().lstrip("@").lower()
++    if not _HANDLE_RE.fullmatch(v):
++        raise ValueError("Username 3–20 karakter: huruf kecil, angka, titik, atau garis bawah (tidak boleh diawali/diakhiri simbol).")
++    if ".." in v or "__" in v or "._" in v or "_." in v:
++        raise ValueError("Username tidak boleh memuat simbol berurutan.")
++    if v in RESERVED_HANDLES:
++        raise ValueError("Username ini dicadangkan sistem. Pilih yang lain.")
++    return v
++
++
++Handle = Annotated[str, AfterValidator(_handle)]
++
++
++def _person_name(v: str) -> str:
++    v = _clean(v)
++    if not 2 <= len(v) <= 60:
++        raise ValueError("Nama 2–60 karakter.")
++    return v
++
++
++class ProfileIn(Model):
++    name: Annotated[str, AfterValidator(_person_name)]
++    handle: Handle
++    bio: opt_text(280) = None
++    major: opt_text(120) = None
++    angkatan: Annotated[int | None, Field(ge=2000, le=2100)] = None
++
++
++class HandleCheck(Model):
++    handle: str
++    available: bool
++    reason: str | None = None
+ 
+ 
+ # ───────────────────────────── courses ─────────────────────────────
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/app/seed.py Trackademia-dewa/backend/app/seed.py
+--- a/backend/app/seed.py	2026-11-25 04:41:48.000000000 +0000
++++ b/backend/app/seed.py	2026-11-29 04:45:56.291919561 +0000
+@@ -66,7 +66,14 @@
+     ("Ref-Stewart-Calculus", "pdf", "kalkulus", "Referensi", 24800, 1368, 22 * 24, None),
+ ]
+ 
+-DEMO_USER = {"username": "nadia.rahma", "name": "Nadia Rahma", "major": "Ilmu Komputer · 2025"}
++DEMO_USER = {
++    "username": "nadia.rahma",
++    "name": "Nadia Rahma",
++    "major": "Ilmu Komputer · 2025",
++    "handle": "nadia",
++    "bio": "Mahasiswa Ilmu Komputer. Lagi belajar atur waktu — satu sesi fokus per hari.",
++    "angkatan": 2025,
++}
+ 
+ 
+ def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
+diff -ruN '--exclude=node_modules' '--exclude=.next' '--exclude=__pycache__' '--exclude=.pytest_cache' '--exclude=trackademia.db' '--exclude=uploads' '--exclude=tsconfig.tsbuildinfo' '--exclude=next-env.d.ts' a/backend/tests/test_profile.py Trackademia-dewa/backend/tests/test_profile.py
+--- a/backend/tests/test_profile.py	1970-01-01 00:00:00.000000000 +0000
++++ b/backend/tests/test_profile.py	2026-11-29 04:46:09.884238094 +0000
+@@ -0,0 +1,96 @@
++"""Tes profil: setup username/bio, validasi, keunikan, dan migrasi kolom untuk DB lama."""
++
++from sqlalchemy import create_engine, inspect, text
++
++from app import auth
++from app.db import Base, ensure_columns
++
++CAS = """<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas"><cas:authenticationSuccess>
++<cas:user>{u}</cas:user><cas:attributes><cas:nama>{n}</cas:nama></cas:attributes>
++</cas:authenticationSuccess></cas:serviceResponse>"""
++
++BODY = {"name": "Budi Santoso", "handle": "budi", "bio": "Suka ngoding.", "major": "Sistem Informasi", "angkatan": 2025}
++
++
++def login_as(client, monkeypatch, username, nama):
++    monkeypatch.setattr(auth, "validate_ticket", lambda t: auth.parse_cas_response(CAS.format(u=username, n=nama)))
++    client.cookies.clear()
++    client.get("/api/auth/callback?ticket=ST-1", follow_redirects=False)
++
++
++def test_demo_user_already_has_profile(client):
++    me = client.get("/api/me").json()
++    assert me["profileDone"] is True and me["handle"] == "nadia"
++
++
++def test_new_sso_user_needs_setup_then_done(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI SANTOSO")
++    me = client.get("/api/profile").json()
++    assert me["profileDone"] is False and me["handle"] is None and me["bio"] == ""
++
++    r = client.put("/api/profile", json=BODY)
++    assert r.status_code == 200
++    out = r.json()
++    assert out["handle"] == "budi" and out["bio"] == "Suka ngoding." and out["angkatan"] == 2025
++    assert out["profileDone"] is True
++    assert out["username"] == "budi.santoso"  # identitas SSO tidak berubah
++    assert client.get("/api/me").json()["profileDone"] is True
++
++
++def test_handle_normalized_and_validated(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI")
++    assert client.put("/api/profile", json={**BODY, "handle": "@Budi.S"}).json()["handle"] == "budi.s"
++    for bad in ["ab", "a" * 21, "bud i", "budi!", ".budi", "budi_", "bu..di", "admin", "Budi$"]:
++        assert client.put("/api/profile", json={**BODY, "handle": bad}).status_code == 422, bad
++
++
++def test_handle_must_be_unique_across_users(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI")
++    assert client.put("/api/profile", json=BODY).status_code == 200
++    login_as(client, monkeypatch, "sari.dewi", "SARI")
++    r = client.put("/api/profile", json={**BODY, "name": "Sari Dewi", "handle": "BUDI"})
++    assert r.status_code == 409 and "sudah dipakai" in r.json()["detail"]
++    assert client.put("/api/profile", json={**BODY, "name": "Sari Dewi", "handle": "sari"}).status_code == 200
++
++
++def test_keep_own_handle_when_editing(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI")
++    client.put("/api/profile", json=BODY)
++    r = client.put("/api/profile", json={**BODY, "bio": "Bio baru"})
++    assert r.status_code == 200 and r.json()["bio"] == "Bio baru"
++
++
++def test_handle_available_endpoint(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI")
++    client.put("/api/profile", json=BODY)
++    login_as(client, monkeypatch, "sari.dewi", "SARI")
++    assert client.get("/api/profile/handle-available?handle=budi").json()["available"] is False
++    assert client.get("/api/profile/handle-available?handle=sari").json()["available"] is True
++    bad = client.get("/api/profile/handle-available?handle=a").json()
++    assert bad["available"] is False and bad["reason"]
++
++
++def test_optional_fields_and_limits(client, monkeypatch):
++    login_as(client, monkeypatch, "budi.santoso", "BUDI")
++    ok = client.put("/api/profile", json={"name": "Budi", "handle": "budi"})
++    assert ok.status_code == 200 and ok.json()["bio"] == "" and ok.json()["angkatan"] is None
++    assert client.put("/api/profile", json={**BODY, "bio": "x" * 281}).status_code == 422
++    assert client.put("/api/profile", json={**BODY, "angkatan": 1999}).status_code == 422
++    assert client.put("/api/profile", json={**BODY, "name": " "}).status_code == 422
++
++
++def test_ensure_columns_upgrades_old_database(tmp_path):
++    """DB yang dibuat sebelum fitur profil (tabel users tanpa kolom baru) harus bisa di-upgrade tanpa kehilangan data."""
++    eng = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
++    with eng.begin() as c:
++        c.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(64) UNIQUE, name VARCHAR(120), major VARCHAR(120), created_at DATETIME)"))
++        c.execute(text("INSERT INTO users (username, name, major) VALUES ('lama', 'User Lama', '')"))
++    Base.metadata.create_all(eng)  # tabel lain dibuat, users dibiarkan
++    ensure_columns(eng)
++    ensure_columns(eng)  # idempoten
++    cols = {c["name"] for c in inspect(eng).get_columns("users")}
++    assert {"handle", "bio", "angkatan"} <= cols
++    with eng.begin() as c:
++        assert c.execute(text("SELECT name FROM users WHERE username='lama'")).scalar() == "User Lama"
++        c.execute(text("UPDATE users SET handle='x1' WHERE username='lama'"))
++        c.execute(text("INSERT INTO users (username, name, major, handle) VALUES ('baru', 'B', '', 'x2')"))

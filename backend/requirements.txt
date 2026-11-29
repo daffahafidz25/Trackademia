@@ -3,7 +3,8 @@ uvicorn[standard]==0.54.0
 SQLAlchemy==2.1.9
 python-multipart==0.0.34
 pydantic==2.14.4
+itsdangerous==2.2.0
+httpx==0.28.1
 
 # dev / tes
 pytest==9.2.0
-httpx==0.28.1

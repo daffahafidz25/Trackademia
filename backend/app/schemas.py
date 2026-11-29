@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 #: the 8 curated palette tokens from the Design Brief — custom labels must use one of these
@@ -52,9 +52,62 @@ class Model(BaseModel):
 # ───────────────────────────── user ─────────────────────────────
 class UserOut(Model):
     id: int
+    #: identitas SSO UI (tetap, tidak bisa diubah)
     username: str
     name: str
     major: str
+    #: username publik pilihan user; None = profil belum di-setup
+    handle: str | None = None
+    bio: str = ""
+    angkatan: int | None = None
+    profile_done: bool = False
+
+    @field_validator("bio", mode="before")
+    @classmethod
+    def _bio_none(cls, v):
+        return v or ""
+
+
+RESERVED_HANDLES = frozenset(
+    {"admin", "administrator", "api", "app", "auth", "login", "logout", "me", "profil", "profile", "settings",
+     "pengaturan", "support", "help", "trackademia", "root", "system", "null", "undefined", "jadwal", "my-file"}
+)
+_HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$")
+
+
+def _handle(v: str) -> str:
+    v = v.strip().lstrip("@").lower()
+    if not _HANDLE_RE.fullmatch(v):
+        raise ValueError("Username 3–20 karakter: huruf kecil, angka, titik, atau garis bawah (tidak boleh diawali/diakhiri simbol).")
+    if ".." in v or "__" in v or "._" in v or "_." in v:
+        raise ValueError("Username tidak boleh memuat simbol berurutan.")
+    if v in RESERVED_HANDLES:
+        raise ValueError("Username ini dicadangkan sistem. Pilih yang lain.")
+    return v
+
+
+Handle = Annotated[str, AfterValidator(_handle)]
+
+
+def _person_name(v: str) -> str:
+    v = _clean(v)
+    if not 2 <= len(v) <= 60:
+        raise ValueError("Nama 2–60 karakter.")
+    return v
+
+
+class ProfileIn(Model):
+    name: Annotated[str, AfterValidator(_person_name)]
+    handle: Handle
+    bio: opt_text(280) = None
+    major: opt_text(120) = None
+    angkatan: Annotated[int | None, Field(ge=2000, le=2100)] = None
+
+
+class HandleCheck(Model):
+    handle: str
+    available: bool
+    reason: str | None = None
 
 
 # ───────────────────────────── courses ─────────────────────────────

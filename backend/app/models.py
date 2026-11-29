@@ -22,6 +22,16 @@ class User(Base):
     major: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    # ── profil (diisi user lewat halaman Profil; semuanya nullable agar DB lama bisa di-ALTER) ──
+    #: username publik pilihan user (huruf kecil) — BEDA dari `username` (identitas SSO). None = profil belum di-setup.
+    handle: Mapped[str | None] = mapped_column(String(20), unique=True)
+    bio: Mapped[str | None] = mapped_column(String(280))
+    angkatan: Mapped[int | None] = mapped_column(Integer)
+
+    @property
+    def profile_done(self) -> bool:
+        return self.handle is not None
+
 
 class Course(Base):
     """Mata kuliah — shared by My File (folders) and Jadwal Kuliah."""

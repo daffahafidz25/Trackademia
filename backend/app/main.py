@@ -5,16 +5,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import auth
 from .config import settings
-from .db import Base, engine
+from .db import Base, engine, ensure_columns
 from .deps import CurrentUser
-from .routers import catalog, files, schedule
+from .routers import catalog, files, profile, schedule
 from .schemas import UserOut
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     yield
 
@@ -22,7 +24,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="Trackademia API",
     version="0.1.0",
-    description="Backend Trackademia: mata kuliah, My File (upload & tagging), dan Jadwal Kuliah. Auth masih akun demo sampai SSO UI tersambung.",
+    description="Backend Trackademia: mata kuliah, My File (upload & tagging), dan Jadwal Kuliah. Login lewat SSO UI (CAS).",
     lifespan=lifespan,
 )
 app.add_middleware(
@@ -33,9 +35,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(files.router)
 app.include_router(schedule.router)
+app.include_router(profile.router)
 
 
 @app.get("/api/health", tags=["sistem"])

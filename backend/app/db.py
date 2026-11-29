@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -35,3 +35,24 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def ensure_columns(eng: Engine) -> None:
+    """
+    Migrasi ringan tanpa Alembic: `create_all` hanya membuat tabel BARU, jadi kolom yang ditambahkan ke model
+    setelah database terlanjur dibuat (mis. profil user) ditambahkan di sini lewat ALTER TABLE.
+    Hanya menambah kolom (nullable) — tidak pernah menghapus/mengubah. Kalau tim pindah ke Alembic, hapus fungsi ini.
+    """
+    insp = inspect(eng)
+    with eng.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            have = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in have:
+                    continue
+                ddl = col.type.compile(dialect=eng.dialect)
+                conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
+                if col.unique:  # SQLite tidak bisa ADD COLUMN ... UNIQUE, jadi pakai unique index terpisah
+                    conn.execute(text(f'CREATE UNIQUE INDEX IF NOT EXISTS "uq_{table.name}_{col.name}" ON "{table.name}" ("{col.name}")'))

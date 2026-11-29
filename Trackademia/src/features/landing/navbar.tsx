@@ -12,6 +12,7 @@ import { ArrowUpRight, Menu, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { CTAButton, EASE, Logo, useIntro } from "@/components/shared/primitives"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
+import { ssoLoginUrl } from "@/lib/api"
 
 const LINKS = [
   { href: "#fitur", label: "Fitur" },
@@ -81,12 +82,12 @@ export function Navbar() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <a
-            href="/my-file"
+            href={ssoLoginUrl()}
             className="hidden px-3 text-sm font-semibold text-body transition-colors hover:text-strong sm:block"
           >
             Masuk
           </a>
-          <CTAButton href="#mulai" className="hidden sm:inline-flex">
+          <CTAButton href={ssoLoginUrl()} className="hidden sm:inline-flex">
             Mulai Gratis <ArrowUpRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </CTAButton>
           <motion.button
@@ -140,7 +141,7 @@ export function Navbar() {
                 </motion.li>
               ))}
               <motion.li variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }} className="mt-2">
-                <CTAButton href="/my-file" className="w-full" onClick={() => setOpen(false)}>
+                <CTAButton href={ssoLoginUrl()} className="w-full" onClick={() => setOpen(false)}>
                   Mulai Gratis dengan SSO UI
                 </CTAButton>
               </motion.li>

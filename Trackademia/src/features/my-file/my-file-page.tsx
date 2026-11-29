@@ -7,7 +7,8 @@ import { ShaderAnimation } from "@/components/ui/shader-animation"
 import { useTheme } from "@/components/shared/theme-provider"
 import { EASE, Reveal, SpotlightCard, SplitReveal, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CatalogProvider, useCatalog } from "./catalog"
-import { COMMAND_EVENT, Topbar, USER } from "@/components/layout/app-shell"
+import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
+import { useUser } from "@/components/shared/user"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
 import { API_URL, api, uploadForm } from "@/lib/api"
@@ -59,6 +60,7 @@ export function MyFilePage() {
 }
 
 function MyFile() {
+  const { user } = useUser()
   const { ready } = useIntro()
   const { theme } = useTheme()
   const toast = useToast()
@@ -229,7 +231,7 @@ function MyFile() {
               <SplitReveal text="rapi dengan" accent="sendirinya." animateNow={ready} delay={0.5} />
             </h1>
             <motion.p {...enter(0.7)} className="mt-4 text-sm leading-relaxed text-body sm:text-base">
-              Hai {USER.name.split(" ")[0]} — semua materi, soal ujian, dan lampiran tugasmu tersimpan per matkul di Google Drive. Cari, filter, dan pratinjau tanpa pindah halaman.
+              Hai {user.name.split(" ")[0]} — semua materi, soal ujian, dan lampiran tugasmu tersimpan per matkul di Google Drive. Cari, filter, dan pratinjau tanpa pindah halaman.
             </motion.p>
           </div>
           <motion.div {...enter(0.85)} className="flex flex-wrap gap-2">
