@@ -36,6 +36,9 @@ def get_current_user(request: Request, db: DB) -> User:
         db.add(user)
         db.flush()
         seed_user(db, user)
+    if user.handle is None:  # DB demo lama dibuat sebelum fitur profil ada
+        user.handle, user.bio, user.angkatan = DEMO_USER["handle"], DEMO_USER["bio"], DEMO_USER["angkatan"]
+        db.commit()
     return user
 
 

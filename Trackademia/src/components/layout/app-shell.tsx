@@ -177,11 +177,13 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
           <span className="hidden lg:block">Pengaturan</span>
         </button>
         <div className="flex items-center justify-center gap-3 rounded-md p-1.5 lg:justify-start lg:p-2">
-          <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
-          <div className="hidden min-w-0 flex-1 lg:block">
-            <p className="truncate text-sm font-bold text-strong">{user.name}</p>
-            <p className="truncate text-[11px] text-subtle">{user.major}</p>
-          </div>
+          <Link href="/profil" aria-label="Profil saya" title="Profil saya" className="flex min-w-0 flex-1 items-center justify-center gap-3 rounded-md lg:justify-start">
+            <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
+            <div className="hidden min-w-0 flex-1 lg:block">
+              <p className="truncate text-sm font-bold text-strong">{user.name}</p>
+              <p className="truncate text-[11px] text-subtle">{user.handle ? `@${user.handle}` : user.major}</p>
+            </div>
+          </Link>
           <button type="button" onClick={logout} aria-label="Keluar" title="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid">
             <LogOut className="size-4" />
           </button>

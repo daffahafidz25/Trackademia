@@ -66,7 +66,14 @@ FILES = [
     ("Ref-Stewart-Calculus", "pdf", "kalkulus", "Referensi", 24800, 1368, 22 * 24, None),
 ]
 
-DEMO_USER = {"username": "nadia.rahma", "name": "Nadia Rahma", "major": "Ilmu Komputer · 2025"}
+DEMO_USER = {
+    "username": "nadia.rahma",
+    "name": "Nadia Rahma",
+    "major": "Ilmu Komputer · 2025",
+    "handle": "nadia",
+    "bio": "Mahasiswa Ilmu Komputer. Lagi belajar atur waktu — satu sesi fokus per hari.",
+    "angkatan": 2025,
+}
 
 
 def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
