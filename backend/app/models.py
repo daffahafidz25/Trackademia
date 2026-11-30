@@ -132,6 +132,8 @@ class FileItem(Base):
     drive_link: Mapped[str | None] = mapped_column(Text)
     #: None = belum pernah disinkron, "synced", atau "error"
     drive_status: Mapped[str | None] = mapped_column(String(16))
+    #: lampiran dari tugas ini (None = upload biasa / tugas sudah dihapus)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
 
     course: Mapped[Course] = relationship(lazy="joined")
 
@@ -191,3 +193,68 @@ class DriveFolder(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     key: Mapped[str] = mapped_column(String(120))
     folder_id: Mapped[str] = mapped_column(String(128))
+
+
+class Task(Base):
+    """Tugas kuliah (WBS: Task Management). Progres dihitung dari subtugas yang dicentang."""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    #: 0 = Mudah, 1 = Sedang, 2 = Sulit
+    level: Mapped[int] = mapped_column(Integer, default=1)
+    deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    reminder: Mapped[bool] = mapped_column(Boolean, default=True)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    course: Mapped[Course | None] = relationship(lazy="joined")
+    subtasks: Mapped[list["Subtask"]] = relationship(lazy="selectin", cascade="all, delete-orphan", order_by="Subtask.position")
+    attachments: Mapped[list[FileItem]] = relationship(lazy="selectin", foreign_keys=[FileItem.task_id], viewonly=True)
+
+    @property
+    def progress(self) -> int:
+        if not self.subtasks:
+            return 0
+        return round(sum(1 for s in self.subtasks if s.done) / len(self.subtasks) * 100)
+
+
+class Subtask(Base):
+    __tablename__ = "subtasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ReminderSettings(Base):
+    """Pengaturan pengingat (WBS: Reminder — H-3, H-1, 6 jam, kustom, jam spesifik)."""
+
+    __tablename__ = "reminder_settings"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    #: jam sebelum deadline, dipisah koma, mis. "72,24,6,2"
+    offsets: Mapped[str] = mapped_column(String(200), default="72,24,6")
+    daily_time: Mapped[str] = mapped_column(String(5), default="07:00")
+    in_app: Mapped[bool] = mapped_column(Boolean, default=True)
+    browser: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    #: reminder | late | done | added | attach | timer
+    kind: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(String(300))
+    #: dedupe key for generated reminders (e.g. "rem:<task>:24"); None for one-off events
+    key: Mapped[str | None] = mapped_column(String(120))
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

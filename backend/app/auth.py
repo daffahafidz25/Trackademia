@@ -51,7 +51,7 @@ def _safe_next(path: str | None) -> str:
     """Hanya izinkan path relatif di front-end (cegah open redirect)."""
     if path and path.startswith("/") and not path.startswith("//") and "\\" not in path:
         return path
-    return "/jadwal"
+    return "/dashboard"
 
 
 # ───────────── validasi ticket CAS ─────────────

@@ -19,7 +19,7 @@ import { DayAgenda } from "./day-agenda"
 import { SessionDrawer } from "./session-drawer"
 import { SessionForm, blankDraft, type Draft } from "./session-form"
 import { NextClassPopover } from "./up-next"
-import { useNow } from "./use-now"
+import { useNow } from "@/hooks/use-now"
 import { WeekGrid } from "./week-grid"
 import {
   DAYS,

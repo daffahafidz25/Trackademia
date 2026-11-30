@@ -70,6 +70,18 @@ FILES = [
     ("Ref-Stewart-Calculus", "pdf", "kalkulus", "Referensi", 24800, 1368, 22 * 24, None),
 ]
 
+# title, subject, level (0 Mudah/1 Sedang/2 Sulit), days from now, hour, subtasks, how many done — demo account only
+TASKS = [
+    ("Tugas 3 — Integral Parsial", "kalkulus", 1, 1, 23, ["Baca modul integral parsial", "Kerjakan soal 1–5", "Kerjakan soal 6–10", "Scan & kumpulkan"], 2),
+    ("ERD Sistem Perpustakaan", "basdat", 2, 2, 17, ["Identifikasi entitas", "Tentukan relasi & kardinalitas", "Gambar ERD", "Review dengan asdos"], 1),
+    ("Laporan Praktikum 4", "fisika", 1, 0, 21, ["Olah data bandul", "Tulis pembahasan"], 1),
+    ("Lab 09 — Polymorphism", "ddp", 1, -1, 20, ["Baca soal", "Implementasi kelas", "Unit test", "Submit"], 1),
+    ("Essay Argumentative", "english", 0, 6, 10, ["Pilih topik", "Outline", "Draft", "Revisi"], 1),
+    ("Tugas Statistika Deskriptif", "statistik", 1, -2, 9, ["Hitung ukuran pemusatan", "Buat histogram"], 2),
+    ("Kuis Graf & Pohon", "matdis", 0, -3, 9, ["Kerjakan kuis"], 1),
+    ("Refleksi Etika MPKT", "psikologi", 0, 3, 23, ["Baca materi etika", "Tulis refleksi 500 kata"], 0),
+]
+
 DEMO_USER = {
     "username": "nadia.rahma",
     "name": "Nadia Rahma",
@@ -103,6 +115,7 @@ def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
     if demo:
         for subj, typ, day, start, end, room, rem, synced, note in SESSIONS:
             db.add(ClassSession(id=str(uuid.uuid4()), user_id=user.id, course_id=courses[subj].id, type=typ, day=day, start=start, end=end, room=room, reminder=rem, synced=synced, note=note))
+        seed_demo_tasks(db, user, courses)
         now = utcnow()
         for name, ext, subj, typ, kb, pages, hours, task in FILES:
             db.add(
@@ -122,3 +135,18 @@ def seed_user(db: Session, user: User, demo: bool | None = None) -> None:
                 )
             )
     db.commit()
+
+
+def seed_demo_tasks(db: Session, user: User, courses: dict[str, Course]) -> None:
+    from datetime import UTC, datetime
+
+    from .models import Subtask, Task
+
+    today = datetime.now(UTC).astimezone().replace(second=0, microsecond=0)
+    for title, subj, level, days, hour, subs, done in TASKS:
+        deadline = (today + timedelta(days=days)).replace(hour=hour, minute=59 if hour == 23 else 0).astimezone(UTC)
+        t = Task(id=str(uuid.uuid4()), user_id=user.id, course_id=courses[subj].id, title=title, level=level, deadline=deadline, reminder=True)
+        t.subtasks = [Subtask(title=x, done=i < done, position=i) for i, x in enumerate(subs)]
+        if done == len(subs):
+            t.done_at = deadline - timedelta(hours=5)
+        db.add(t)

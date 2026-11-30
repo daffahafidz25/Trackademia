@@ -26,10 +26,24 @@ def _list(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
+def _sqlite_url(url: str) -> str:
+    """A relative SQLite path (sqlite:///./trackademia.db) is resolved against backend/, not the process cwd —
+    otherwise starting uvicorn from the repo root silently creates a second, empty database."""
+    prefix = "sqlite:///"
+    if url.startswith(prefix) and url[len(prefix) :] not in ("", ":memory:") and not Path(url[len(prefix) :]).is_absolute():
+        return prefix + str((BASE_DIR / url[len(prefix) :]).resolve())
+    return url
+
+
+def _path(value: str) -> Path:
+    p = Path(value)
+    return p if p.is_absolute() else (BASE_DIR / p).resolve()
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}")
-    upload_dir: Path = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
+    database_url: str = _sqlite_url(os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
+    upload_dir: Path = _path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
     cors_origins: list[str] = field(default_factory=lambda: _list(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")))
     #: label of the active semester — files are stored under Academic Tracker/<semester>/<matkul>
     semester: str = os.getenv("SEMESTER", "Semester 3")

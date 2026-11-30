@@ -77,6 +77,69 @@ def _get(db: DB, user: User, file_id: str) -> FileItem:
     return f
 
 
+async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files: list[UploadFile], *, task_id: str | None = None, task_title: str | None = None) -> list[FileItem]:
+    """Save uploads under uploads/<user>/<semester>/<matkul>, register them in My File, and copy to Google Drive when
+    connected. Shared by My File uploads and task attachments (WBS: lampiran tugas otomatis masuk My File)."""
+    semester = semester_label(user.angkatan)
+    folder = settings.upload_dir / str(user.id) / _safe(semester) / _safe(course.name)
+    folder.mkdir(parents=True, exist_ok=True)
+    limit = settings.max_upload_mb * 1024 * 1024
+    created: list[FileItem] = []
+    written: list[Path] = []
+    try:
+        for up in files:
+            ext = _ext_of(up.filename or "")
+            data = await up.read()
+            if len(data) > limit:
+                raise HTTPException(413, f"“{up.filename}” lebih dari {settings.max_upload_mb} MB.")
+            fid = str(uuid.uuid4())
+            path = folder / f"{fid}_{_safe(up.filename or 'file')}"
+            path.write_bytes(data)
+            written.append(path)
+            item = FileItem(
+                id=fid,
+                user_id=user.id,
+                course_id=course.id,
+                doc_type=doc_type,
+                name=_display_name(up.filename or "file"),
+                ext=ext,
+                size_kb=max(1, round(len(data) / 1024)),
+                pages=_count_pdf_pages(data) if ext == "pdf" else 1,
+                semester=semester,
+                source_kind="tugas" if task_id else "upload",
+                source_task=task_title,
+                task_id=task_id,
+                storage_path=str(path),
+                mime=up.content_type or mimetypes.guess_type(up.filename or "")[0],
+            )
+            db.add(item)
+            created.append(item)
+        db.commit()
+    except Exception:
+        db.rollback()
+        for p in written:
+            p.unlink(missing_ok=True)
+        raise
+    for item in created:
+        db.refresh(item)
+    with client_for(db, user, settings.google_drive_scope) as g:
+        if g is not None:
+            for item in created:
+                gdrive.upload(g, db, item)
+    return created
+
+
+def remove_file(db: DB, user: User, f: FileItem) -> None:
+    """Delete one file everywhere: local bytes, My File, and (to Trash) its Google Drive copy."""
+    with client_for(db, user, settings.google_drive_scope) as g:
+        if g is not None:
+            gdrive.trash(g, f)
+    if f.storage_path:
+        Path(f.storage_path).unlink(missing_ok=True)
+    db.delete(f)
+    db.commit()
+
+
 @router.get("", response_model=list[FileOut])
 def list_files(db: DB, user: CurrentUser, subject: str | None = None, type: str | None = None, q: str | None = None, source: str | None = None):
     query = select(FileItem).join(Course).where(FileItem.user_id == user.id)
@@ -107,52 +170,7 @@ async def upload_files(
         raise HTTPException(400, f"Maksimal {MAX_FILES} file sekali upload.")
     course = course_by_key(db, user, subject)
     _require_doc_type(db, user, type)
-
-    semester = semester_label(user.angkatan)
-    folder = settings.upload_dir / str(user.id) / _safe(semester) / _safe(course.name)
-    folder.mkdir(parents=True, exist_ok=True)
-    limit = settings.max_upload_mb * 1024 * 1024
-    created: list[FileItem] = []
-    written: list[Path] = []
-    try:
-        for up in files:
-            ext = _ext_of(up.filename or "")
-            data = await up.read()
-            if len(data) > limit:
-                raise HTTPException(413, f"“{up.filename}” lebih dari {settings.max_upload_mb} MB.")
-            fid = str(uuid.uuid4())
-            path = folder / f"{fid}_{_safe(up.filename or 'file')}"
-            path.write_bytes(data)
-            written.append(path)
-            item = FileItem(
-                id=fid,
-                user_id=user.id,
-                course_id=course.id,
-                doc_type=type,
-                name=_display_name(up.filename or "file"),
-                ext=ext,
-                size_kb=max(1, round(len(data) / 1024)),
-                pages=_count_pdf_pages(data) if ext == "pdf" else 1,
-                semester=semester,
-                source_kind="upload",
-                storage_path=str(path),
-                mime=up.content_type or mimetypes.guess_type(up.filename or "")[0],
-            )
-            db.add(item)
-            created.append(item)
-        db.commit()
-    except Exception:
-        db.rollback()
-        for p in written:
-            p.unlink(missing_ok=True)
-        raise
-    for item in created:
-        db.refresh(item)
-    # copy to Google Drive (Academic Tracker/<semester>/<matkul>) when connected — saving never depends on it
-    with client_for(db, user, settings.google_drive_scope) as g:
-        if g is not None:
-            for item in created:
-                gdrive.upload(g, db, item)
+    created = await store_uploads(db, user, course, type, files)
     return [to_out(f) for f in created]
 
 
@@ -202,14 +220,7 @@ def update_file(file_id: str, body: FilePatch, db: DB, user: CurrentUser):
 
 @router.delete("/{file_id}", status_code=204)
 def delete_file(file_id: str, db: DB, user: CurrentUser):
-    f = _get(db, user, file_id)
-    with client_for(db, user, settings.google_drive_scope) as g:
-        if g is not None:
-            gdrive.trash(g, f)
-    if f.storage_path:
-        Path(f.storage_path).unlink(missing_ok=True)
-    db.delete(f)
-    db.commit()
+    remove_file(db, user, _get(db, user, file_id))
     return Response(status_code=204)
 
 

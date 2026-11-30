@@ -68,7 +68,7 @@ def test_next_cannot_redirect_off_site(client, monkeypatch):
     monkeypatch.setattr(auth, "validate_ticket", lambda t: auth.parse_cas_response(CAS_OK))
     client.cookies.set(auth.NEXT_COOKIE, "//evil.com")
     r = client.get("/api/auth/callback?ticket=ST-1", follow_redirects=False)
-    assert r.headers["location"] == f"{settings.frontend_url}/jadwal"
+    assert r.headers["location"] == f"{settings.frontend_url}/dashboard"
 
 
 def test_users_are_isolated(client, monkeypatch):

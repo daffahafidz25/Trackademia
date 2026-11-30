@@ -41,11 +41,12 @@ export function BackendProvider({ children }: { children: ReactNode }) {
  * A list mirrored from the API: starts with `initial` (demo data, used as-is when offline), loads `path` once the
  * backend is reachable, and applies optimistic changes that roll back (with a toast) if the request fails.
  */
-export function useRemoteList<Row, T>(path: string, initial: T[], fromApi: (row: Row) => T, opts: { waitForServer?: boolean } = {}) {
+export function useRemoteList<Row, T>(path: string, initial: T[] | (() => T[]), fromApi: (row: Row) => T, opts: { waitForServer?: boolean } = {}) {
   const online = useBackend()
   const toast = useToast()
   // waitForServer: start empty (no flash of demo data) and only fall back to `initial` when offline
-  const [list, setList] = useState<T[]>(opts.waitForServer ? [] : initial)
+  // a function initial (demo data that reads the clock) is only resolved in the offline effect, never during render
+  const [list, setList] = useState<T[]>(opts.waitForServer || typeof initial === "function" ? [] : initial)
   const initialRef = useRef(initial)
   const [loaded, setLoaded] = useState(false)
   const listRef = useRef(list)
@@ -61,7 +62,8 @@ export function useRemoteList<Row, T>(path: string, initial: T[], fromApi: (row:
     if (!online) {
       Promise.resolve().then(() => {
         if (cancelled) return
-        setList(initialRef.current)
+        const init = initialRef.current
+        setList(typeof init === "function" ? init() : init)
         setLoaded(true)
       })
     } else {

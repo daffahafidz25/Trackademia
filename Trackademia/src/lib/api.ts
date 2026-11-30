@@ -3,7 +3,7 @@
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
 
 /** Halaman login SSO UI (backend mengarahkan ke sso.ui.ac.id, lalu kembali ke `next`). */
-export const ssoLoginUrl = (next = "/jadwal") => `${API_URL}/api/auth/login?next=${encodeURIComponent(next)}`
+export const ssoLoginUrl = (next = "/dashboard") => `${API_URL}/api/auth/login?next=${encodeURIComponent(next)}`
 
 /** Layar izin Google (dibuka sebagai navigasi, bukan fetch). service: drive | calendar | all */
 export const googleConnectUrl = (service: "drive" | "calendar" | "all", next: string) =>

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import func, select
 
 from ..deps import DB, CurrentUser, course_by_key
-from ..models import ClassSession, ClassType, Course, DocType, FileItem
+from ..models import ClassSession, ClassType, Course, DocType, FileItem, Task
 from ..schemas import ClassTypeIn, ClassTypeOut, CourseIn, CourseOut, CoursePatch, DocTypeIn, DocTypeOut
 
 router = APIRouter(prefix="/api", tags=["katalog"])
@@ -65,8 +65,9 @@ def delete_course(key: str, db: DB, user: CurrentUser):
         raise HTTPException(400, "Mata kuliah bawaan tidak bisa dihapus.")
     used = db.scalar(select(func.count()).select_from(ClassSession).where(ClassSession.course_id == course.id))
     used += db.scalar(select(func.count()).select_from(FileItem).where(FileItem.course_id == course.id))
+    used += db.scalar(select(func.count()).select_from(Task).where(Task.course_id == course.id))
     if used:
-        raise HTTPException(409, "Mata kuliah masih dipakai jadwal atau file.")
+        raise HTTPException(409, "Mata kuliah masih dipakai jadwal, tugas, atau file.")
     db.delete(course)
     db.commit()
     return Response(status_code=204)

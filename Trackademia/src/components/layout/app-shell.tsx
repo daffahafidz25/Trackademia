@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
+import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
 import {
   Bell,
   CalendarDays,
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
 import { EASE, Logo, LogoMark, IntroProvider, useIntro } from "@/components/shared/primitives"
 import { MiniPlayer } from "@/features/focus-timer/mini-player"
+import { FocusTimerProvider } from "@/features/focus-timer/timer"
 import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
@@ -31,11 +32,11 @@ export const COMMAND_EVENT = "trackademia:command"
 
 type NavItem = { key: string; label: string; short?: string; icon: LucideIcon; badge?: string; href?: string }
 const NAV: NavItem[] = [
-  { key: "dashboard", label: "Dashboard", short: "Beranda", icon: LayoutDashboard },
-  { key: "tugas", label: "Tugas", icon: ListTodo, badge: "7" },
+  { key: "dashboard", label: "Dashboard", short: "Beranda", icon: LayoutDashboard, href: "/dashboard" },
+  { key: "tugas", label: "Tugas", icon: ListTodo, href: "/tugas" },
   { key: "jadwal", label: "Jadwal Kuliah", short: "Jadwal", icon: CalendarDays, href: "/jadwal" },
   { key: "my-file", label: "My File", short: "File", icon: FolderOpen, href: "/my-file" },
-  { key: "focus", label: "Focus Timer", short: "Fokus", icon: Timer },
+  { key: "focus", label: "Focus Timer", short: "Fokus", icon: Timer, href: "/focus" },
   { key: "wrapped", label: "Semester Wrapped", icon: Sparkles },
 ]
 
@@ -227,7 +228,6 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
   const { scrollY } = useScroll()
   const [hidden, setHidden] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const toast = useToast()
 
   useMotionValueEvent(scrollY, "change", (y) => {
     const d = y - (scrollY.getPrevious() ?? 0)
@@ -268,15 +268,9 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
             <span className="hidden flex-1 text-left sm:block">{search}</span>
             <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body sm:block">Ctrl K</kbd>
           </motion.button>
-          <motion.button
-            whileTap={{ scale: 0.88 }}
-            onClick={() => toast({ tone: "info", title: "Reminder H-1", desc: "Laporan Praktikum 4 (Fisika Dasar) dikumpulkan besok 23:59." })}
-            aria-label="Notifikasi"
-            className="relative grid size-10 place-items-center rounded-pill border border-line text-strong hover:bg-brand-soft"
-          >
+          <Link href="/dashboard#notifikasi" aria-label="Notifikasi" className="relative grid size-10 place-items-center rounded-pill border border-line text-strong transition-transform hover:bg-brand-soft active:scale-90">
             <Bell className="size-[18px]" />
-            <span className="absolute top-2 right-2.5 size-2 rounded-full bg-mk-rose ring-2 ring-[var(--bg-canvas)]" />
-          </motion.button>
+          </Link>
           <ThemeToggle />
         </div>
       </div>
@@ -301,14 +295,14 @@ function ShellInner({ children }: { children: ReactNode }) {
       router.push(n.href)
       return
     }
-    toast({ tone: "info", title: `${n.label} sedang dibangun`, desc: "Untuk demo ini, halaman yang aktif baru Jadwal Kuliah & My File. Mini-player timer tetap jalan di semua halaman." })
+    toast({ tone: "info", title: `${n.label} sedang dibangun`, desc: "Halaman ini belum tersedia. Mini-player timer tetap jalan di semua halaman." })
   }
   return (
     <>
       <AppIntro />
       <Sidebar active={active} onNav={onNav} />
       <BottomNav active={active} onNav={onNav} />
-      <AnimatePresence>{ready && <MiniPlayer show />}</AnimatePresence>
+      {ready && <MiniPlayer />}
       {/* ambient background */}
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
@@ -328,7 +322,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <UserProvider>
             <GoogleProvider>
               <CoursesProvider>
-                <ShellInner>{children}</ShellInner>
+                <FocusTimerProvider>
+                  <ShellInner>{children}</ShellInner>
+                </FocusTimerProvider>
               </CoursesProvider>
             </GoogleProvider>
           </UserProvider>
