@@ -11,7 +11,8 @@ hanya memanggil komponen halaman dari folder fitur.
 | `task-tracker/` | Kartu Task Tracker di bento landing (demo) | Radit |
 | `tasks/` | Tugas `/tugas`: daftar + filter, drawer detail/tambah/ubah (sub-tugas = progres, lampiran → My File), pengaturan pengingat; `workspace.tsx` dipakai juga oleh Dashboard | Radit |
 | `dashboard/` | Dashboard `/dashboard`: statistik, tugas mendesak + filter, donut progres, tugas per matkul, notifikasi | Radit |
-| `focus-timer/` | `timer.tsx` (FocusTimerProvider di AppShell: Pomodoro/istirahat panjang/kustom, alarm, modal selesai, notifikasi), mini-player, halaman `/focus` | Radit |
+| `focus-timer/` | `timer.tsx` (FocusTimerProvider di AppShell: Pomodoro/istirahat panjang/kustom, alarm, modal selesai, Picture-in-Picture), `mini-player.tsx` (mini + panel melayang), `pip.tsx`, halaman `/focus` | Radit |
+| `notifications/` | NotificationsProvider (satu feed untuk lonceng & Dashboard, polling + suara) dan popup lonceng di topbar | Radit |
 
 Fitur berikutnya dibuat dengan pola yang sama, misalnya `auth/` (SSO UI, profil — Dewa),
 `calendar-sync/` (Dewa), `wrapped/` (Dewa).

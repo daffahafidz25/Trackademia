@@ -307,6 +307,16 @@ def read_all(db: DB, user: CurrentUser):
     return Response(status_code=204)
 
 
+@router.post("/notifications/{nid}/read", status_code=204)
+def read_one(nid: int, db: DB, user: CurrentUser):
+    n = db.scalar(select(Notification).where(Notification.id == nid, Notification.user_id == user.id))
+    if n is None:
+        raise HTTPException(404, "Notifikasi tidak ditemukan.")
+    n.read = True
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.delete("/notifications/{nid}", status_code=204)
 def delete_notification(nid: int, db: DB, user: CurrentUser):
     n = db.scalar(select(Notification).where(Notification.id == nid, Notification.user_id == user.id))

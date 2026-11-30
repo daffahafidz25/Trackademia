@@ -1,14 +1,15 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
 import {
-  Bell,
   CalendarDays,
   FolderOpen,
   LayoutDashboard,
   ListTodo,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   Sparkles,
@@ -20,13 +21,17 @@ import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/shared/theme-toggle"
 import { EASE, Logo, LogoMark, IntroProvider, useIntro } from "@/components/shared/primitives"
-import { MiniPlayer } from "@/features/focus-timer/mini-player"
-import { FocusTimerProvider } from "@/features/focus-timer/timer"
+import { FocusFloating } from "@/features/focus-timer/mini-player"
+import { FocusPip } from "@/features/focus-timer/pip"
+import { FocusTimerProvider, useFocusTimer } from "@/features/focus-timer/timer"
+import { NotificationBell } from "@/features/notifications/notification-bell"
+import { NotificationsProvider } from "@/features/notifications/notifications"
 import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
 import { UserProvider, useUser } from "@/components/shared/user"
 import { GoogleProvider } from "@/components/shared/google"
+import { SIDEBAR_KEY } from "@/lib/theme-script"
 
 export const COMMAND_EVENT = "trackademia:command"
 
@@ -93,29 +98,74 @@ function AppIntro() {
   )
 }
 
-/* ───────────────────────────── Sidebar (desktop 260 / tablet rail 72) ───────────────────────────── */
+/* ───────────────────────────── Sidebar (desktop 260 ⇄ rail 72 / tablet rail 72) ───────────────────────────── */
+/** Full / icon-only sidebar on desktop. The state lives on `<html data-sidebar>` (set before paint by theme-script),
+ *  so all layout reacts through the `collapsed:` CSS variant; React only mirrors it for the toggle's label. */
+function useSidebarCollapse() {
+  const [collapsed, setCollapsed] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setCollapsed(document.documentElement.dataset.sidebar === "collapsed"), 0)
+    return () => clearTimeout(t)
+  }, [])
+  // reads/writes the DOM only, so it is stable and safe to use from the keyboard listener
+  const toggle = useCallback(() => {
+    const next = document.documentElement.dataset.sidebar !== "collapsed"
+    if (next) document.documentElement.dataset.sidebar = "collapsed"
+    else delete document.documentElement.dataset.sidebar
+    try {
+      localStorage.setItem(SIDEBAR_KEY, next ? "collapsed" : "expanded")
+    } catch {}
+    setCollapsed(next)
+  }, [])
+  // Ctrl/⌘ + B, like most editors
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        toggle()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [toggle])
+  return { collapsed, toggle }
+}
+
 function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => void }) {
   const { ready } = useIntro()
   const { user, logout } = useUser()
   const [hover, setHover] = useState<string | null>(null)
+  const side = useSidebarCollapse()
+  const timer = useFocusTimer()
   return (
     <motion.aside
       initial={{ x: -40, opacity: 0 }}
       animate={ready ? { x: 0, opacity: 1 } : {}}
       transition={{ duration: 0.8, ease: EASE, delay: 0.1 }}
-      className="glass fixed top-3 bottom-3 left-3 z-40 hidden w-[72px] flex-col rounded-xl p-3 md:flex lg:w-[260px] lg:p-4"
+      className="glass fixed top-3 bottom-3 left-3 z-40 hidden w-[72px] flex-col rounded-xl p-3 whitespace-nowrap transition-[width,padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex lg:w-[260px] lg:p-4 lg:collapsed:w-[72px] lg:collapsed:p-3"
       aria-label="Navigasi aplikasi"
     >
-      <Link href="/" className="mb-6 flex h-10 items-center justify-center lg:justify-start lg:px-2" aria-label="Kembali ke beranda Trackademia">
-        <span className="lg:hidden">
+      <Link href="/" className="mb-6 flex h-10 items-center justify-center lg:justify-start lg:px-2 lg:collapsed:justify-center lg:collapsed:px-0" aria-label="Kembali ke beranda Trackademia">
+        <span className="lg:hidden lg:collapsed:inline">
           <LogoMark />
         </span>
-        <span className="hidden lg:inline-flex">
+        <span className="hidden lg:inline-flex lg:collapsed:hidden">
           <Logo />
         </span>
       </Link>
 
-      <p className="mb-2 hidden px-3 text-[10px] font-bold tracking-[0.14em] text-subtle uppercase lg:block">Menu</p>
+      <motion.button
+        whileTap={{ scale: 0.85 }}
+        onClick={side.toggle}
+        aria-label={side.collapsed ? "Lebarkan menu (Ctrl+B)" : "Ciutkan menu jadi ikon (Ctrl+B)"}
+        aria-expanded={!side.collapsed}
+        title={side.collapsed ? "Lebarkan menu (Ctrl+B)" : "Ciutkan menu (Ctrl+B)"}
+        className="absolute top-[1.35rem] -right-3.5 z-10 hidden size-7 place-items-center rounded-pill border border-line bg-[var(--bg-surface-solid)] text-body shadow-[0_6px_16px_-6px_rgba(37,99,235,0.5)] transition-colors hover:border-brand/50 hover:text-brand lg:grid"
+      >
+        {side.collapsed ? <PanelLeftOpen className="size-3.5" /> : <PanelLeftClose className="size-3.5" />}
+      </motion.button>
+
+      <p className="mb-2 hidden px-3 text-[10px] font-bold tracking-[0.14em] text-subtle uppercase lg:block lg:collapsed:hidden">Menu</p>
       <nav className="flex flex-col gap-1" onMouseLeave={() => setHover(null)}>
         {NAV.map((n, i) => {
           const Icon = n.icon
@@ -132,7 +182,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
               aria-current={isActive ? "page" : undefined}
               title={n.label}
               className={cn(
-                "group relative flex h-11 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors lg:justify-start",
+                "group relative flex h-11 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors lg:justify-start lg:collapsed:justify-center",
                 isActive ? "text-white" : "text-body hover:text-strong"
               )}
             >
@@ -147,7 +197,8 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
                 <motion.span layoutId="side-hover" className="absolute inset-0 rounded-md bg-brand-soft" transition={{ type: "spring", stiffness: 400, damping: 34 }} />
               )}
               <Icon className="relative size-[18px] shrink-0 transition-transform duration-300 group-hover:scale-110" />
-              <span className="relative hidden flex-1 text-left lg:block">{n.label}</span>
+              {n.key === "focus" && timer.running && <span aria-label="Timer berjalan" className="absolute top-2 left-[2.35rem] size-2 animate-pulse rounded-full bg-mk-emerald ring-2 ring-[var(--bg-surface-solid)] lg:left-7 lg:collapsed:left-[2.35rem]" />}
+              <span className="relative hidden flex-1 text-left lg:block lg:collapsed:hidden">{n.label}</span>
               {n.badge && (
                 <span className={cn("num relative hidden rounded-pill px-1.5 text-[10px] font-bold lg:block", isActive ? "bg-white/25" : "bg-brand-soft text-brand dark:text-glow")}>{n.badge}</span>
               )}
@@ -161,7 +212,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
         initial={{ opacity: 0, y: 16 }}
         animate={ready ? { opacity: 1, y: 0 } : {}}
         transition={{ delay: 0.6, ease: EASE }}
-        className="mt-auto hidden rounded-lg border border-line bg-[var(--bg-surface-solid)] p-4 lg:block"
+        className="mt-auto hidden rounded-lg border border-line bg-[var(--bg-surface-solid)] p-4 lg:block lg:collapsed:hidden"
       >
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-strong">Google Drive</span>
@@ -173,20 +224,20 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
         <p className="mt-2 text-[11px] text-subtle">Folder Academic Tracker tersinkron.</p>
       </motion.div>
 
-      <div className="mt-3 flex flex-col gap-1 border-t border-line pt-3 lg:mt-3">
-        <button onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings })} title="Pengaturan" className="flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold text-body hover:bg-brand-soft hover:text-strong lg:justify-start">
+      <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3 lg:mt-3 lg:collapsed:mt-auto">
+        <button onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings })} title="Pengaturan" className="flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold text-body hover:bg-brand-soft hover:text-strong lg:justify-start lg:collapsed:justify-center">
           <Settings className="size-[18px]" />
-          <span className="hidden lg:block">Pengaturan</span>
+          <span className="hidden lg:block lg:collapsed:hidden">Pengaturan</span>
         </button>
-        <div className="flex items-center justify-center gap-3 rounded-md p-1.5 lg:justify-start lg:p-2">
-          <Link href="/profil" aria-label="Profil saya" title="Profil saya" className="flex min-w-0 flex-1 items-center justify-center gap-3 rounded-md lg:justify-start">
+        <div className="flex items-center justify-center gap-3 rounded-md p-1.5 lg:justify-start lg:p-2 lg:collapsed:justify-center lg:collapsed:p-1.5">
+          <Link href="/profil" aria-label="Profil saya" title="Profil saya" className="flex min-w-0 flex-1 items-center justify-center gap-3 rounded-md lg:justify-start lg:collapsed:justify-center">
             <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-[linear-gradient(135deg,#4F46E5,#38BDF8)] text-xs font-bold text-white">{user.initials}</span>
-            <div className="hidden min-w-0 flex-1 lg:block">
+            <div className="hidden min-w-0 flex-1 lg:block lg:collapsed:hidden">
               <p className="truncate text-sm font-bold text-strong">{user.name}</p>
               <p className="truncate text-[11px] text-subtle">{user.handle ? `@${user.handle}` : user.major}</p>
             </div>
           </Link>
-          <button type="button" onClick={logout} aria-label="Keluar" title="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid">
+          <button type="button" onClick={logout} aria-label="Keluar" title="Keluar" className="hidden size-8 place-items-center rounded-pill text-subtle hover:bg-muted hover:text-strong lg:grid lg:collapsed:hidden">
             <LogOut className="size-4" />
           </button>
         </div>
@@ -268,9 +319,7 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
             <span className="hidden flex-1 text-left sm:block">{search}</span>
             <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body sm:block">Ctrl K</kbd>
           </motion.button>
-          <Link href="/dashboard#notifikasi" aria-label="Notifikasi" className="relative grid size-10 place-items-center rounded-pill border border-line text-strong transition-transform hover:bg-brand-soft active:scale-90">
-            <Bell className="size-[18px]" />
-          </Link>
+          <NotificationBell />
           <ThemeToggle />
         </div>
       </div>
@@ -302,13 +351,14 @@ function ShellInner({ children }: { children: ReactNode }) {
       <AppIntro />
       <Sidebar active={active} onNav={onNav} />
       <BottomNav active={active} onNav={onNav} />
-      {ready && <MiniPlayer />}
+      {ready && <FocusFloating />}
+      <FocusPip />
       {/* ambient background */}
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
         <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
       </div>
-      <div className="min-h-screen overflow-x-clip px-3 pb-28 md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px]">{children}</div>
+      <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
     </>
   )
 }
@@ -322,9 +372,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <UserProvider>
             <GoogleProvider>
               <CoursesProvider>
-                <FocusTimerProvider>
-                  <ShellInner>{children}</ShellInner>
-                </FocusTimerProvider>
+                <NotificationsProvider>
+                  <FocusTimerProvider>
+                    <ShellInner>{children}</ShellInner>
+                  </FocusTimerProvider>
+                </NotificationsProvider>
               </CoursesProvider>
             </GoogleProvider>
           </UserProvider>

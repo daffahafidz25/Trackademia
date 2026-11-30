@@ -79,6 +79,10 @@ def test_reminders_and_notifications(client):
 
     assert client.post("/api/notifications", json={"kind": "timer", "message": "Sesi fokus 25 menit selesai."}).status_code == 201
     assert client.post("/api/notifications", json={"kind": "late", "message": "x"}).status_code == 422
+    one = client.get("/api/notifications").json()[0]
+    assert client.post(f"/api/notifications/{one['id']}/read").status_code == 204
+    assert next(n for n in client.get("/api/notifications").json() if n["id"] == one["id"])["read"] is True
+    assert client.post("/api/notifications/999999/read").status_code == 404
     assert client.post("/api/notifications/read-all").status_code == 204
     all_n = client.get("/api/notifications").json()
     assert all(n["read"] for n in all_n)

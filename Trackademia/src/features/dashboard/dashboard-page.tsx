@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlarmClock, BellRing, CheckCheck, CheckCircle2, CircleAlert, ClipboardList, Flame, ListChecks, Paperclip, Plus, Timer, Trash2, type LucideIcon } from "lucide-react"
+import { AlarmClock, BellRing, CheckCheck, CheckCircle2, CircleAlert, Flame, ListChecks, Plus, Timer, Trash2 } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { Topbar } from "@/components/layout/app-shell"
 import { useCourses } from "@/components/shared/courses"
 import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
@@ -12,30 +11,22 @@ import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/
 import { CountUp, Stat } from "@/components/shared/stat"
 import { useSemester, useUser } from "@/components/shared/user"
 import { cn } from "@/lib/utils"
-import { LEVELS, fmtDeadline, isDone, isLate, nextReminder, progress, timeLeft, type Notif, type NotifKind } from "@/features/tasks/data"
+import { LEVELS, fmtDeadline, isDone, isLate, nextReminder, progress, timeLeft, type Notif } from "@/features/tasks/data"
 import { LevelChip, ProgressBar } from "@/features/tasks/task-drawer"
-import { useNotifications } from "@/features/tasks/use-tasks"
+import { NOTIF_ICON, useNotifs } from "@/features/notifications/notifications"
 import { useTaskWorkspace } from "@/features/tasks/workspace"
+import { useFocusTimer } from "@/features/focus-timer/timer"
 
 type Window = "3" | "7" | "all"
-const NOTIF_ICON: Record<NotifKind, [LucideIcon, string]> = {
-  reminder: [AlarmClock, "amber"],
-  late: [CircleAlert, "rose"],
-  done: [CheckCircle2, "emerald"],
-  added: [ClipboardList, "cobalt"],
-  attach: [Paperclip, "sky"],
-  timer: [Timer, "violet"],
-}
-
 /** WBS (Radit): Dashboard — ringkasan progres, tugas mendesak + filter, dan notifikasi/pengingat. */
 export function DashboardPage() {
   const sem = useSemester()
   const { user } = useUser()
   const { ready } = useIntro()
-  const router = useRouter()
   const { courses, courseOf } = useCourses()
-  const notif = useNotifications()
-  const ws = useTaskWorkspace(notif.reload)
+  const notif = useNotifs()
+  const timer = useFocusTimer()
+  const ws = useTaskWorkspace()
   const { tasks, now, cfg } = ws
   const [subject, setSubject] = useState("all")
   const [level, setLevel] = useState<number | "all">("all")
@@ -63,7 +54,7 @@ export function DashboardPage() {
   const none = open.filter((t) => !t.subject).length
   const maxBar = Math.max(1, none, ...perCourse.map((x) => x.n))
   const ratio = tasks.length ? done / tasks.length : 0
-  const unread = notif.notifs.filter((n) => !n.read).length
+  const unread = notif.unread
   const first = user.name.split(" ")[0]
 
   return (
@@ -86,7 +77,7 @@ export function DashboardPage() {
         }
         actions={
           <>
-            <HeaderSecondary onClick={() => router.push("/focus")} aria-label="Buka Focus Timer">
+            <HeaderSecondary onClick={timer.openPanel} aria-label="Buka Focus Timer">
               <Timer className="size-4" /> <span className="hidden sm:inline">Focus Timer</span>
             </HeaderSecondary>
             <HeaderSecondary onClick={ws.openReminders} aria-label="Atur pengingat">

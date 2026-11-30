@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* sidebar diciutkan jadi rail ikon (atribut di <html>, diset sebelum paint oleh theme-script) */
+@custom-variant collapsed (&:where([data-sidebar=collapsed] *));
 
 /* ───────────────────────── Design tokens (Design Brief §3) ───────────────────────── */
 :root {

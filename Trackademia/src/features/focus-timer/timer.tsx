@@ -5,8 +5,11 @@ import { createPortal } from "react-dom"
 import { AnimatePresence, motion } from "motion/react"
 import { Coffee, PartyPopper, Timer as TimerIcon, X } from "lucide-react"
 import { useBackend } from "@/components/shared/backend"
+import { useToast } from "@/components/shared/toast"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { api } from "@/lib/api"
+import { pauseAmbient, playAmbient, setAmbientVolume } from "./ambient"
+import { useNotifs } from "@/features/notifications/notifications"
 
 export type Mode = "pomo" | "long" | "custom"
 export type Phase = "focus" | "break"
@@ -22,6 +25,8 @@ type Linked = { id: string; title: string } | null
 const CFG_KEY = "trackademia-focus-cfg"
 const STATE_KEY = "trackademia-focus-state"
 const LOG_KEY = "trackademia-focus-log"
+const PIP_KEY = "trackademia-focus-pip"
+const AMBIENT_KEY = "trackademia-focus-ambient"
 export const DEFAULT_CFG: TimerCfg = {
   focus: 25,
   break: 5,
@@ -34,6 +39,43 @@ export const minutesOf = (mode: Mode, phase: Phase, cfg: TimerCfg) => (mode === 
 export const labelOf = (mode: Mode, phase: Phase) => (mode === "pomo" ? (phase === "focus" ? "Fokus" : "Istirahat") : mode === "long" ? "Istirahat panjang" : "Fokus kustom")
 export const isFocusPhase = (mode: Mode, phase: Phase) => mode === "custom" || (mode === "pomo" && phase === "focus")
 
+export type Done = { mode: Mode; phase: Phase; min: number }
+
+/** Document Picture-in-Picture (Chrome/Edge 116+): an always-on-top window that stays visible over other tabs/apps. */
+type DocPip = { requestWindow: (o: { width: number; height: number }) => Promise<Window>; window: Window | null }
+const docPip = (): DocPip | null =>
+  typeof window !== "undefined" && "documentPictureInPicture" in window ? (window as unknown as { documentPictureInPicture: DocPip }).documentPictureInPicture : null
+
+/** copy every stylesheet + the theme/font classes into the PiP document so Tailwind classes render there too */
+function mirrorStyles(w: Window) {
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      const css = Array.from(sheet.cssRules)
+        .map((r) => r.cssText)
+        .join("\n")
+      const el = w.document.createElement("style")
+      el.textContent = css
+      w.document.head.appendChild(el)
+    } catch {
+      if (sheet.href) {
+        const link = w.document.createElement("link")
+        link.rel = "stylesheet"
+        link.href = sheet.href
+        w.document.head.appendChild(link)
+      }
+    }
+  }
+  const sync = () => {
+    w.document.documentElement.className = document.documentElement.className
+    w.document.documentElement.style.colorScheme = document.documentElement.style.colorScheme
+    w.document.body.className = document.body.className
+  }
+  sync()
+  const mo = new MutationObserver(sync)
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] })
+  w.addEventListener("pagehide", () => mo.disconnect())
+}
+
 type Ctx = {
   mode: Mode
   phase: Phase
@@ -43,6 +85,30 @@ type Ctx = {
   running: boolean
   /** started and not reset — shows the mini-player */
   active: boolean
+  /** running end timestamp (ms) — lets other windows compute the clock themselves */
+  endAt: number | null
+  done: Done | null
+  closeDone: (next: boolean) => void
+  /** Pomodoro only: jump to the focus / break phase (resets the clock) */
+  selectPhase: (p: Phase) => void
+  /** floating panel (other pages) */
+  panel: boolean
+  openPanel: () => void
+  closePanel: () => void
+  /** user closed the floating widget; it stays hidden until the timer is started/opened again */
+  hidden: boolean
+  dismiss: () => void
+  /** Picture-in-Picture window, when open */
+  pip: Window | null
+  pipSupported: boolean
+  openPip: () => Promise<void>
+  closePip: () => void
+  /** open the PiP window automatically when the user switches to another tab (closed again on return) */
+  autoPip: boolean
+  setAutoPip: (v: boolean) => void
+  /** brown-noise background while a session runs (0 = off) — also what lets Chrome auto-open the PiP window */
+  ambient: number
+  setAmbient: (v: number) => void
   linked: Linked
   log: FocusLog[]
   start: () => void
@@ -115,6 +181,7 @@ function useAlarm() {
 /* ───────────── provider (mounted once in AppShell) ───────────── */
 export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const online = useBackend()
+  const { reload: reloadNotifs } = useNotifs()
   const [cfg, setCfgState] = useState<TimerCfg>(DEFAULT_CFG)
   const [mode, setModeState] = useState<Mode>("pomo")
   const [phase, setPhase] = useState<Phase>("focus")
@@ -123,11 +190,14 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const [endAt, setEndAt] = useState<number | null>(null)
   const [linked, setLinked] = useState<Linked>(null)
   const [log, setLog] = useState<FocusLog[]>([])
-  const [done, setDone] = useState<{
-    mode: Mode
-    phase: Phase
-    min: number
-  } | null>(null)
+  const [done, setDone] = useState<Done | null>(null)
+  const [panel, setPanel] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [pip, setPip] = useState<Window | null>(null)
+  const [pipSupported, setPipSupported] = useState(false)
+  const [autoPip, setAutoPipState] = useState(true)
+  const [ambient, setAmbientState] = useState(0)
+  const toast = useToast()
   const alarm = useAlarm()
   const [hydrated, setHydrated] = useState(false)
   const running = endAt !== null
@@ -138,6 +208,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => {
       const c = read<Partial<TimerCfg>>(CFG_KEY)
       const merged = { ...DEFAULT_CFG, ...c }
+      setPipSupported(!!docPip())
+      setAutoPipState(read<boolean>(PIP_KEY) ?? true)
+      setAmbientState(read<number>(AMBIENT_KEY) ?? 0)
       setCfgState(merged)
       setLog((read<FocusLog[]>(LOG_KEY) ?? []).slice(-200))
       const s = read<{
@@ -196,8 +269,10 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       void api("/api/notifications", {
         method: "POST",
         json: { kind: "timer", message: msg },
-      }).catch(() => {})
-  }, [alarm, linked, mode, online, phase, total])
+      })
+        .then(reloadNotifs)
+        .catch(() => {})
+  }, [alarm, linked, mode, online, phase, reloadNotifs, total])
 
   // tick against an end timestamp, so background-tab throttling can't drift the clock
   useEffect(() => {
@@ -208,9 +283,11 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       else setLeft(s)
     }
     tick()
-    const id = setInterval(tick, 250)
-    return () => clearInterval(id)
-  }, [endAt, finish])
+    // while a PiP window is open, drive the clock from it: it stays visible, so it isn't throttled like a hidden tab
+    const host: Window = pip && !pip.closed ? pip : window
+    const id = host.setInterval(tick, 250)
+    return () => host.clearInterval(id)
+  }, [endAt, finish, pip])
 
   // remaining time in the tab title
   const baseTitle = useRef<string | null>(null)
@@ -233,12 +310,101 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     setLeft(s)
   }, [])
 
+  const openPip = useCallback(async () => {
+    const api = docPip()
+    if (!api) {
+      toast({ tone: "info", title: "Pop-up di luar tab belum didukung", desc: "Gunakan Chrome atau Edge terbaru. Notifikasi browser tetap muncul saat sesi selesai." })
+      return
+    }
+    if (api.window) {
+      api.window.focus()
+      return
+    }
+    try {
+      const w = await api.requestWindow({ width: 320, height: 380 })
+      w.document.title = "Focus Timer — Trackademia"
+      mirrorStyles(w)
+      w.addEventListener("pagehide", () => setPip(null))
+      setPip(w)
+    } catch {
+      toast({ tone: "info", title: "Pop-up timer tidak bisa dibuka", desc: "Klik tombol pop-up sekali lagi." })
+    }
+  }, [toast])
+  const closePip = useCallback(() => {
+    docPip()?.window?.close()
+    setPip(null)
+  }, [])
+
+  /* ── pop-up only while the user is on another tab ──
+     Chrome opens a PiP window without a click only from the Media Session "enterpictureinpicture" action, which it
+     fires on tab switch when the page is playing audible media → the optional focus noise below. */
+  const ambientOn = running && ambient > 0
+  useEffect(() => {
+    if (!ambientOn) {
+      pauseAmbient()
+      return
+    }
+    // right after the Start click, so autoplay is allowed; otherwise retry on the next interaction
+    let retry: (() => void) | null = null
+    void playAmbient(ambient).then((ok) => {
+      if (ok) return
+      retry = () => void playAmbient(ambient)
+      window.addEventListener("pointerdown", retry, { once: true })
+    })
+    return () => {
+      if (retry) window.removeEventListener("pointerdown", retry)
+    }
+    // volume changes are applied directly by setAmbient
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambientOn])
+
+  useEffect(() => {
+    const ms = typeof navigator !== "undefined" ? navigator.mediaSession : undefined
+    if (!ms || !pipSupported) return
+    const action = "enterpictureinpicture" as MediaSessionAction
+    if (!running || !autoPip) return
+    try {
+      ms.metadata = new MediaMetadata({ title: "Focus Timer", artist: "Trackademia" })
+      ms.setActionHandler(action, () => void openPip())
+    } catch {}
+    return () => {
+      try {
+        ms.setActionHandler(action, null)
+      } catch {}
+    }
+  }, [autoPip, openPip, pipSupported, running])
+
+  // back on the Trackademia tab → the pop-up isn't needed here
+  useEffect(() => {
+    if (!pip) return
+    const onVis = () => document.visibilityState === "visible" && closePip()
+    document.addEventListener("visibilitychange", onVis)
+    return () => document.removeEventListener("visibilitychange", onVis)
+  }, [closePip, pip])
+
+  const closeDone = useCallback(
+    (next: boolean) => {
+      alarm.stop()
+      const d = done
+      setDone(null)
+      if (!d) return
+      const p: Phase = next && d.mode === "pomo" ? (d.phase === "focus" ? "break" : "focus") : d.phase
+      setPhase(p)
+      const s = minutesOf(d.mode, p, cfg) * 60
+      setTotal(s)
+      setLeft(s)
+      setEndAt(next ? Date.now() + s * 1000 : null)
+    },
+    [alarm, cfg, done]
+  )
+
   const value = useMemo<Ctx>(() => {
     const start = () => {
       if (running) return
       const l = left > 0 ? left : total
       setLeft(l)
       setEndAt(Date.now() + l * 1000)
+      setHidden(false)
     }
     const pause = () => {
       if (endAt === null) return
@@ -253,6 +419,39 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       left,
       running,
       active,
+      endAt,
+      done,
+      closeDone,
+      selectPhase: (p) => {
+        setPhase(p)
+        load(mode, p, cfg)
+      },
+      panel,
+      openPanel: () => {
+        setHidden(false)
+        setPanel(true)
+      },
+      closePanel: () => setPanel(false),
+      hidden,
+      dismiss: () => {
+        setPanel(false)
+        setHidden(true)
+      },
+      pip,
+      pipSupported,
+      openPip,
+      closePip,
+      autoPip,
+      setAutoPip: (v) => {
+        setAutoPipState(v)
+        write(PIP_KEY, v)
+      },
+      ambient,
+      setAmbient: (v) => {
+        setAmbientState(v)
+        write(AMBIENT_KEY, v)
+        setAmbientVolume(v)
+      },
       linked,
       log,
       start,
@@ -278,20 +477,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       },
       link: setLinked,
     }
-  }, [active, cfg, endAt, left, linked, load, log, mode, phase, running, total])
-
-  const closeDone = (next: boolean) => {
-    alarm.stop()
-    const d = done
-    setDone(null)
-    if (!d) return
-    const p: Phase = next && d.mode === "pomo" ? (d.phase === "focus" ? "break" : "focus") : d.phase
-    setPhase(p)
-    const s = minutesOf(d.mode, p, cfg) * 60
-    setTotal(s)
-    setLeft(s)
-    setEndAt(next ? Date.now() + s * 1000 : null)
-  }
+  }, [active, ambient, autoPip, cfg, closeDone, closePip, done, endAt, hidden, left, linked, load, log, mode, openPip, panel, phase, pip, pipSupported, running, total])
 
   return (
     <TimerCtx.Provider value={value}>

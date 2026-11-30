@@ -2,9 +2,10 @@
 
 import { useRef, useState, type DragEvent, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, Check, FolderOpen, Paperclip, Pencil, Plus, Trash2, UploadCloud, X } from "lucide-react"
-import Link from "next/link"
-import { useCourses } from "@/components/shared/courses"
+import { BellRing, BookPlus, Check, FolderOpen, Paperclip, Pencil, Plus, Trash2, UploadCloud, X } from "lucide-react"
+import { AddLabelPanel } from "@/components/shared/add-label-panel"
+import { nextTone, useCourses } from "@/components/shared/courses"
+import { useToast } from "@/components/shared/toast"
 import { EASE } from "@/components/shared/primitives"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
@@ -49,7 +50,9 @@ export function TaskDrawer(props: Props) {
 
 function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, onReminders }: Props & { task: Task }) {
   const isNew = !task.id
-  const { courses, courseOf } = useCourses()
+  const { courses, courseOf, addCourse } = useCourses()
+  const toast = useToast()
+  const [addingCourse, setAddingCourse] = useState(false)
   const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : "view")
   const [d, setD] = useState<Task>(() => ({
     ...task,
@@ -198,14 +201,15 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
                     </option>
                   ))}
                 </select>
-                {!courses.length && (
-                  <p className="mt-1 text-[11px] text-subtle">
-                    Belum ada matkul —{" "}
-                    <Link href="/jadwal" className="font-semibold text-brand hover:underline dark:text-glow">
-                      atur di Jadwal Kuliah
-                    </Link>
-                    .
-                  </p>
+                {!addingCourse && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => setAddingCourse(true)}
+                    className="mt-1.5 flex items-center gap-1 rounded-md border border-dashed border-brand/40 px-2.5 py-1.5 text-xs font-semibold text-brand transition-colors hover:border-brand hover:bg-brand-soft dark:border-glow/40 dark:text-glow"
+                  >
+                    <Plus className="size-3.5" /> Matkul baru
+                  </motion.button>
                 )}
               </Field>
               <Field label="Deadline">
@@ -217,6 +221,28 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
                 />
               </Field>
             </div>
+            <AnimatePresence initial={false}>
+              {addingCourse && (
+                <AddLabelPanel
+                  key="add-course"
+                  icon={BookPlus}
+                  title="Tambah mata kuliah"
+                  hint="Langsung muncul juga di Jadwal Kuliah & My File."
+                  placeholder="mis. Sistem Operasi"
+                  defaultTone={nextTone(courses.map((c) => c.color))}
+                  onCancel={() => setAddingCourse(false)}
+                  onSubmit={(name, tone) => {
+                    const r = addCourse({ name, tone })
+                    if (r.ok) {
+                      set({ subject: r.value })
+                      setAddingCourse(false)
+                      toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `“${name.trim()}” dipilih untuk tugas ini.` })
+                    }
+                    return r
+                  }}
+                />
+              )}
+            </AnimatePresence>
             <Field label="Tingkat kesulitan">
               <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
                 {LEVELS.map((l, i) => (
@@ -279,7 +305,10 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 12 }}
                   onClick={mode === "view" && !busy ? () => toggle(i) : undefined}
-                  className={cn("group flex items-center gap-2.5 rounded-md border border-line px-3 py-2", mode === "view" && "cursor-pointer transition-colors hover:border-brand/40 hover:bg-brand-soft/40")}
+                  className={cn(
+                    "group flex items-center gap-2.5 rounded-md border border-line px-3 py-2",
+                    mode === "view" && "cursor-pointer transition-colors hover:border-brand/40 hover:bg-brand-soft/40"
+                  )}
                 >
                   <button
                     type="button"

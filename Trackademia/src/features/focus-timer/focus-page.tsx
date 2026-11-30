@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, Brain, Coffee, Flame, Link2, Pause, Play, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
+import { BellRing, Brain, Coffee, Flame, Link2, Pause, PictureInPicture2, Play, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
 import { Topbar } from "@/components/layout/app-shell"
 import { useCourses } from "@/components/shared/courses"
-import { PageHeader } from "@/components/shared/page-header"
+import { HeaderSecondary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal } from "@/components/shared/primitives"
 import { useToast } from "@/components/shared/toast"
 import { useSemester } from "@/components/shared/user"
@@ -13,7 +13,7 @@ import { useNow } from "@/hooks/use-now"
 import { cn } from "@/lib/utils"
 import { isDone } from "@/features/tasks/data"
 import { useTasks } from "@/features/tasks/use-tasks"
-import { fmtClock } from "./mini-player"
+import { PhaseSwitch, PopupSettings, fmtClock } from "./timer-ui"
 import { isFocusPhase, labelOf, useFocusTimer, type Mode, type TimerCfg } from "./timer"
 
 const MODES: [Mode, string, typeof Brain][] = [
@@ -74,7 +74,17 @@ export function FocusPage() {
   return (
     <>
       <Topbar crumbs={["Academic Tracker", sem.label, "Focus Timer"]} search="Cari…" />
-      <PageHeader eyebrow={sem.eyebrow} title="Focus Timer" accent="tetap chill." subtitle="Pomodoro, istirahat panjang, atau durasi bebas — timer tetap jalan walau kamu pindah halaman." />
+      <PageHeader
+        eyebrow={sem.eyebrow}
+        title="Focus Timer"
+        accent="tetap chill."
+        subtitle="Pomodoro, istirahat panjang, atau durasi bebas — timer tetap jalan walau kamu pindah halaman atau tab."
+        actions={
+          <HeaderSecondary onClick={() => (t.pip ? t.closePip() : void t.openPip())} aria-label={t.pip ? "Tutup pop-up" : "Buka pop-up timer sekarang"} aria-pressed={!!t.pip}>
+            <PictureInPicture2 className="size-4" /> <span className="hidden sm:inline">{t.pip ? "Tutup pop-up" : "Buka pop-up"}</span>
+          </HeaderSecondary>
+        }
+      />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Reveal y={30} className="glass relative overflow-hidden rounded-2xl px-4 py-8 sm:px-8">
@@ -129,6 +139,9 @@ export function FocusPage() {
                 </span>
               </button>
             ))}
+          </div>
+          <div className="relative mx-auto mt-3 max-w-xs">
+            <PhaseSwitch />
           </div>
 
           {/* ring */}
@@ -259,6 +272,11 @@ export function FocusPage() {
               </span>{" "}
               fokus.
             </p>
+          </Reveal>
+
+          <Reveal delay={0.12} className="surface rounded-xl p-5">
+            <h2 className="mb-3 text-sm font-bold text-strong">Pop-up & suara</h2>
+            <PopupSettings />
           </Reveal>
 
           <Reveal delay={0.15} className="surface rounded-xl p-5">

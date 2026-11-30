@@ -4,13 +4,16 @@ import { useCallback, useState } from "react"
 import { useToast } from "@/components/shared/toast"
 import { errorText } from "@/lib/api"
 import { useNow } from "@/hooks/use-now"
+import { useNotifs } from "@/features/notifications/notifications"
 import { isDone, type Task } from "./data"
 import { ReminderModal } from "./reminder-modal"
 import { TaskDrawer } from "./task-drawer"
 import { useReminders, useTasks } from "./use-tasks"
 
 /** Tasks + reminder settings + the task drawer / reminder modal — shared by the Tugas page and the Dashboard. */
-export function useTaskWorkspace(onChanged?: () => void) {
+export function useTaskWorkspace() {
+  // the server adds a notification for every create / finish / attachment — pull it in right away (plays the sound)
+  const { reload: onChanged } = useNotifs()
   const { tasks, loaded, online, save, remove, attach, detach } = useTasks()
   const { cfg, save: saveCfg } = useReminders()
   const toast = useToast()
@@ -60,7 +63,7 @@ export function useTaskWorkspace(onChanged?: () => void) {
           desc: `${saved.title} — kerja bagus!`,
         })
       else toast({ tone: "success", title: "Tugas disimpan" })
-      onChanged?.()
+      onChanged()
       return saved
     } catch (e) {
       toast({
@@ -88,7 +91,7 @@ export function useTaskWorkspace(onChanged?: () => void) {
             title: "Tugas dihapus",
             desc: t.attachments.length ? "Lampirannya tetap tersimpan di My File." : t.title,
           })
-          onChanged?.()
+          onChanged()
         }}
         onAttach={async (t, files) => {
           const saved = await attach(t, files)
@@ -98,7 +101,7 @@ export function useTaskWorkspace(onChanged?: () => void) {
               title: `${files.length} lampiran tersimpan`,
               desc: "Otomatis masuk My File di folder matkulnya.",
             })
-            onChanged?.()
+            onChanged()
           }
           return saved
         }}
