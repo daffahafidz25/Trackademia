@@ -1,5 +1,7 @@
 "use client"
 
+import { TaskFocusHistory } from "@/features/focus-timer/analytics"
+
 import { useRef, useState, type DragEvent, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { BellRing, BookPlus, Check, FolderOpen, Paperclip, Pencil, Plus, Trash2, UploadCloud, X } from "lucide-react"
@@ -164,6 +166,7 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        {!isNew && <TaskFocusHistory taskId={d.id} />}
         {mode === "edit" && (
           <>
             <Field label="Judul tugas">

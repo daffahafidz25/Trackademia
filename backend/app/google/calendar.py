@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import ClassSession, GoogleAccount
+from ..models import ClassSession, GoogleAccount, Task, aware
 from .client import GoogleClient, GoogleError
 
 API = "https://www.googleapis.com/calendar/v3"
@@ -27,7 +27,7 @@ def ensure_calendar(g: GoogleClient, acct: GoogleAccount) -> str:
         res = g.request("GET", f"{API}/calendars/{acct.calendar_id}")
         if res.status_code == 200:
             return acct.calendar_id
-    res = g.request("POST", f"{API}/calendars", json={"summary": CALENDAR_NAME, "timeZone": TZ_NAME, "description": "Jadwal kuliah yang dikelola Trackademia."})
+    res = g.request("POST", f"{API}/calendars", json={"summary": CALENDAR_NAME, "timeZone": TZ_NAME, "description": "Jadwal kuliah dan deadline yang dikelola Trackademia."})
     acct.calendar_id = res.json()["id"]
     g.db.commit()
     return acct.calendar_id
@@ -70,9 +70,12 @@ def push(g: GoogleClient, acct: GoogleAccount, s: ClassSession) -> None:
     if s.gcal_event_id:
         res = g.request("PUT", f"{API}/calendars/{cal}/events/{s.gcal_event_id}", json=body)
         if res.status_code != 404:
+            s.gcal_pending = False
+            g.db.commit()
             return
     res = g.request("POST", f"{API}/calendars/{cal}/events", json=body)
     s.gcal_event_id = res.json()["id"]
+    s.gcal_pending = False
     g.db.commit()
 
 
@@ -83,7 +86,40 @@ def remove(g: GoogleClient, acct: GoogleAccount, s: ClassSession) -> None:
         except GoogleError:
             pass  # already gone (410) — nothing left to remove
     s.gcal_event_id = None
+    s.gcal_pending = False
     g.db.commit()
+
+
+def task_body(t: Task) -> dict:
+    # A 15-minute slot ending exactly at the deadline. Pull the event end as the deadline.
+    end = aware(t.deadline)
+    start = end - timedelta(minutes=15)
+    return {
+        "summary": f"Deadline: {t.title}",
+        "description": "Deadline Trackademia berada pada akhir acara ini.",
+        "start": {"dateTime": start.isoformat(), "timeZone": TZ_NAME},
+        "end": {"dateTime": end.isoformat(), "timeZone": TZ_NAME},
+        "extendedProperties": {"private": {"trackademiaTaskId": t.id}},
+        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 15}] if t.reminder else []},
+    }
+
+
+def push_task(g: GoogleClient, acct: GoogleAccount, t: Task) -> None:
+    cal = ensure_calendar(g, acct)
+    body = task_body(t)
+    res = None
+    if t.gcal_event_id:
+        res = g.request("PUT", f"{API}/calendars/{cal}/events/{t.gcal_event_id}", json=body)
+    if res is None or res.status_code == 404:
+        res = g.request("POST", f"{API}/calendars/{cal}/events", json=body)
+        t.gcal_event_id = res.json()["id"]
+    t.gcal_pending = False
+    g.db.commit()
+
+
+def remove_task(g: GoogleClient, acct: GoogleAccount, t: Task) -> None:
+    if t.gcal_event_id and acct.calendar_id:
+        g.request("DELETE", f"{API}/calendars/{acct.calendar_id}/events/{t.gcal_event_id}")
 
 
 def _parse(point: dict) -> datetime | None:
@@ -98,6 +134,7 @@ def pull(g: GoogleClient, db: Session, acct: GoogleAccount) -> dict:
     """Apply time/day/room changes made in Google Calendar; unlink jadwal whose event was deleted there."""
     cal = ensure_calendar(g, acct)
     events: dict[str, dict] = {}
+    task_events: dict[str, dict] = {}
     page: str | None = None
     while True:
         params = {"maxResults": 250, "showDeleted": "true", **({"pageToken": page} if page else {})}
@@ -108,12 +145,17 @@ def pull(g: GoogleClient, db: Session, acct: GoogleAccount) -> dict:
             sid = ev.get("extendedProperties", {}).get("private", {}).get("trackademiaSessionId")
             if sid:
                 events[sid] = ev
+            tid = ev.get("extendedProperties", {}).get("private", {}).get("trackademiaTaskId")
+            if tid:
+                task_events[tid] = ev
         page = data.get("nextPageToken")
         if not page:
             break
 
     updated = unlinked = skipped = 0
     for s in db.scalars(select(ClassSession).where(ClassSession.user_id == acct.user_id, ClassSession.gcal_event_id.is_not(None))).unique():
+        if s.gcal_pending:
+            continue
         ev = events.get(s.id)
         if ev is None or ev.get("status") == "cancelled":
             s.gcal_event_id, s.synced = None, False
@@ -131,8 +173,19 @@ def pull(g: GoogleClient, db: Session, acct: GoogleAccount) -> dict:
         if (s.day, s.start, s.end, s.room) != (day, new_start, new_end, room):
             s.day, s.start, s.end, s.room = day, new_start, new_end, room
             updated += 1
+    task_updated = 0
+    for t in db.scalars(select(Task).where(Task.user_id == acct.user_id)).unique():
+        if t.gcal_pending:
+            continue  # local edit failed to push; do not overwrite it with stale Google data
+        ev = task_events.get(t.id)
+        if ev is None or ev.get("status") == "cancelled" or not t.gcal_event_id:
+            continue  # external deletion never deletes an academic task
+        end = _parse(ev.get("end", {}))
+        if end and aware(t.deadline) != end:
+            t.deadline = end.astimezone(UTC)
+            task_updated += 1
     db.commit()
-    return {"updated": updated, "unlinked": unlinked, "skipped": skipped}
+    return {"updated": updated, "unlinked": unlinked, "skipped": skipped, "taskUpdated": task_updated}
 
 
 def sync_all(g: GoogleClient, db: Session, acct: GoogleAccount) -> dict:
@@ -146,6 +199,13 @@ def sync_all(g: GoogleClient, db: Session, acct: GoogleAccount) -> dict:
                 pushed += int(s.synced)
             except GoogleError:
                 pass
+    task_pushed = 0
+    for t in db.scalars(select(Task).where(Task.user_id == acct.user_id)).unique():
+        try:
+            push_task(g, acct, t)
+            task_pushed += 1
+        except GoogleError:
+            pass
     acct.calendar_synced_at = datetime.now(UTC)
     db.commit()
-    return {**pulled, "pushed": pushed, "calendarUrl": calendar_url(acct.calendar_id)}
+    return {**pulled, "pushed": pushed, "taskPushed": task_pushed, "calendarUrl": calendar_url(acct.calendar_id)}

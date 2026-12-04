@@ -42,7 +42,7 @@ const NAV: NavItem[] = [
   { key: "jadwal", label: "Jadwal Kuliah", short: "Jadwal", icon: CalendarDays, href: "/jadwal" },
   { key: "my-file", label: "My File", short: "File", icon: FolderOpen, href: "/my-file" },
   { key: "focus", label: "Focus Timer", short: "Fokus", icon: Timer, href: "/focus" },
-  { key: "wrapped", label: "Semester Wrapped", icon: Sparkles },
+  { key: "wrapped", label: "Semester Wrapped", icon: Sparkles, href: "/wrapped" },
 ]
 
 /* ───────────────────────────── App intro (short) ───────────────────────────── */

@@ -250,9 +250,10 @@ function TaskLink() {
       </span>
       <select
         value={t.linked?.id ?? ""}
+        disabled={t.active}
         onChange={(e) => {
           const task = open.find((x) => x.id === e.target.value)
-          t.link(task ? { id: task.id, title: task.title } : null)
+          t.link(task ? { id: task.id, title: task.title, course: task.subject ? courseOf(task.subject).name : undefined } : null)
         }}
         className="h-10 w-full rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong outline-none focus:border-brand"
       >

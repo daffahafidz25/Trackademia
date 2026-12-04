@@ -100,5 +100,11 @@ export function useRemoteList<Row, T>(path: string, initial: T[] | (() => T[]), 
     setList(rows.map((r) => mapRef.current(r)))
   }, [online, path])
 
+  useEffect(() => {
+    if (!online || !["/api/tasks", "/api/sessions"].includes(path)) return
+    const changed = () => { void reload().catch(() => {}) }
+    window.addEventListener("trackademia:calendar-changed", changed)
+    return () => window.removeEventListener("trackademia:calendar-changed", changed)
+  }, [online, path, reload])
   return { list, setList, loaded, online, mutate, reload }
 }

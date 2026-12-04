@@ -1,5 +1,7 @@
 "use client"
 
+import { FocusAnalytics } from "@/features/focus-timer/analytics"
+
 import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { AlarmClock, BellRing, CheckCheck, CheckCircle2, CircleAlert, Flame, ListChecks, Plus, Timer, Trash2 } from "lucide-react"
@@ -90,6 +92,8 @@ export function DashboardPage() {
         }
       />
 
+      <Link href="/wrapped" className="mb-5 block rounded-xl bg-gradient-to-br from-blue-800 to-sky-600 p-5 text-white"><span className="text-xs font-semibold uppercase tracking-widest">Semester Wrapped</span><h2 className="mt-1 text-xl font-bold">Lihat Semester Wrapped Kamu!</h2><p className="text-sm text-sky-100">Kilas balik produktivitas semester · preview jika semester masih berjalan</p></Link>
+      <FocusAnalytics />
       {/* ─────────── Stats ─────────── */}
       <motion.section
         variants={staggerParent(0.08, ready ? 0.3 : 0)}

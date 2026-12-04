@@ -159,6 +159,7 @@ class ClassSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     #: id acara berulang di kalender "Trackademia — Jadwal Kuliah" (Google Calendar)
     gcal_event_id: Mapped[str | None] = mapped_column(String(128))
+    gcal_pending: Mapped[bool | None] = mapped_column(Boolean)
 
     course: Mapped[Course] = relationship(lazy="joined")
 
@@ -208,6 +209,8 @@ class Task(Base):
     level: Mapped[int] = mapped_column(Integer, default=1)
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     reminder: Mapped[bool] = mapped_column(Boolean, default=True)
+    gcal_event_id: Mapped[str | None] = mapped_column(String(128))
+    gcal_pending: Mapped[bool | None] = mapped_column(Boolean)
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -258,3 +261,17 @@ class Notification(Base):
     key: Mapped[str | None] = mapped_column(String(120))
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class FocusSession(Base):
+    """Completed focus session, idempotent per user and client session UUID."""
+    __tablename__ = "focus_sessions"
+    __table_args__ = (UniqueConstraint("user_id", "session_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    session_key: Mapped[str] = mapped_column(String(36))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
+    task_title: Mapped[str | None] = mapped_column(String(200))
+    course_name: Mapped[str | None] = mapped_column(String(120))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    duration_seconds: Mapped[int] = mapped_column(Integer)

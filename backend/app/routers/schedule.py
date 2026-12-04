@@ -68,6 +68,7 @@ def create_session(body: SessionIn, db: DB, user: CurrentUser):
     _require_type(db, user, body.type)
     s = ClassSession(id=str(uuid.uuid4()), user_id=user.id, course_id=course.id, **body.model_dump(exclude={"subject"}))
     db.add(s)
+    s.gcal_pending = True
     db.commit()
     db.refresh(s)
     _sync_gcal(db, user, s)
@@ -81,6 +82,7 @@ def replace_session(sid: str, body: SessionIn, db: DB, user: CurrentUser):
     _require_type(db, user, body.type)
     for k, v in body.model_dump(exclude={"subject"}).items():
         setattr(s, k, v)
+    s.gcal_pending = True
     db.commit()
     db.refresh(s)
     _sync_gcal(db, user, s)
@@ -100,6 +102,7 @@ def update_session(sid: str, body: SessionPatch, db: DB, user: CurrentUser):
         raise HTTPException(422, "Jam selesai harus setelah jam mulai.")
     for k, v in data.items():
         setattr(s, k, v)
+    s.gcal_pending = True
     db.commit()
     db.refresh(s)
     _sync_gcal(db, user, s)
