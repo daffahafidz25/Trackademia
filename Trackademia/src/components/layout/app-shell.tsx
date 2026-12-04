@@ -348,17 +348,21 @@ function ShellInner({ children }: { children: ReactNode }) {
   }
   return (
     <>
-      <AppIntro />
-      <Sidebar active={active} onNav={onNav} />
-      <BottomNav active={active} onNav={onNav} />
-      {ready && <FocusFloating />}
+      <div hidden={active === "wrapped"}><AppIntro /></div>
       <FocusPip />
-      {/* ambient background */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
-        <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
-      </div>
-      <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+      {active === "wrapped" ? children : (
+        <>
+          <Sidebar active={active} onNav={onNav} />
+          <BottomNav active={active} onNav={onNav} />
+          {ready && <FocusFloating />}
+          {/* ambient background */}
+          <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+            <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
+            <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
+          </div>
+          <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+        </>
+      )}
     </>
   )
 }

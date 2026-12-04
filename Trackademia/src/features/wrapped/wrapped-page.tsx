@@ -1,50 +1,137 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { motion, AnimatePresence, useReducedMotion } from "motion/react"
-import { Topbar } from "@/components/layout/app-shell"
+import Image from "next/image"
+import Link from "next/link"
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Pause, Play, X } from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { api, errorText } from "@/lib/api"
+import { chapters, period, two, type Wrapped } from "./report"
+import { StoryScene } from "./story-scenes"
+import "./wrapped.css"
 
-export type Wrapped = { start: string; end: string; ended: boolean; completed: number; topCourse: string | null; onTimeRate: number | null; averageLeadHours: number | null; productiveDay: string | null; files: number; focusMinutes: number; focusByCourse: {course:string; minutes:number}[]; persona:string }
-const hours = (m: number) => `${(m/60).toLocaleString("id-ID", {maximumFractionDigits:1})} jam`
-const rate = (n:number|null) => n === null ? "Belum ada data" : `${n}%`
-const lead = (n:number|null) => n === null ? "Belum ada data" : n === 0 ? "Tepat saat deadline" : `${Math.abs(n)} jam ${n > 0 ? "lebih awal" : "terlambat"}`
-function rows(w:Wrapped): [string,string][] {
-  return [["Tugas selesai", String(w.completed)], ["Matkul dengan tugas terbanyak", w.topCourse ?? "Belum ada data"], ["Ketepatan waktu", rate(w.onTimeRate)], ["Rata-rata terhadap deadline", lead(w.averageLeadHours)], ["Hari paling produktif", w.productiveDay ?? "Belum ada data"], ["File tersimpan di My File", String(w.files)], ["Total fokus", hours(w.focusMinutes)]]
+const last = chapters.length - 1
+
+function Story({ w }: { w: Wrapped }) {
+  const [index, setIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const navigate = useCallback((target: number) => {
+    setIndex(Math.max(0, Math.min(last, target)))
+    setPlaying(false)
+  }, [])
+  const start = useCallback(() => {
+    setIndex(1)
+    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  }, [])
+  const toggle = useCallback(() => {
+    if (index === 0 || index === last) start()
+    else setPlaying(v => !v)
+  }, [index, start])
+
+  useEffect(() => {
+    const visibility = () => setHidden(document.hidden)
+    const keydown = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return
+      if (e.key === "ArrowRight") { e.preventDefault(); navigate(index + 1) }
+      if (e.key === "ArrowLeft") { e.preventDefault(); navigate(index - 1) }
+      if (e.code === "Space" && !(e.target as HTMLElement)?.closest("button, a, input, textarea, [tabindex='0']")) {
+        e.preventDefault()
+        toggle()
+      }
+    }
+    document.addEventListener("visibilitychange", visibility)
+    window.addEventListener("keydown", keydown)
+    return () => {
+      document.removeEventListener("visibilitychange", visibility)
+      window.removeEventListener("keydown", keydown)
+    }
+  }, [index, navigate, toggle])
+
+  return <div className="sw-player" data-playing={playing && !hidden}>
+    <div className="sw-stage" key={index}
+      onFocusCapture={e => { if ((e.target as HTMLElement).matches(".sw-ranklist")) setPlaying(false) }}
+      onTouchStart={e => {
+        if ((e.target as HTMLElement).closest(".sw-ranklist")) setPlaying(false)
+        touch.current = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null
+      }}
+      onTouchCancel={() => { touch.current = null }}
+      onTouchEnd={e => {
+        if (!touch.current) return
+        const dx = e.changedTouches[0].clientX - touch.current.x
+        const dy = e.changedTouches[0].clientY - touch.current.y
+        touch.current = null
+        if (Math.abs(dx) > 55 && Math.abs(dx) > 1.6 * Math.abs(dy)) navigate(index + (dx < 0 ? 1 : -1))
+      }}
+      onWheel={e => { if ((e.target as HTMLElement).closest(".sw-ranklist")) setPlaying(false) }}>
+      <StoryScene w={w} index={index} start={start} replay={start} />
+    </div>
+    <footer className="sw-footer">
+      <div className="sw-foot-row">
+        <div className="sw-chapter" aria-live="polite" aria-atomic="true"><span>{two(index + 1)} <i>/ {two(chapters.length)}</i></span><b>{chapters[index]}</b></div>
+        <div className="sw-controls">
+          <button aria-label="Bagian sebelumnya" disabled={!index} onClick={() => navigate(index - 1)}><ArrowLeft size={18}/></button>
+          {index > 0 && index < last && <button aria-label={playing ? "Jeda cerita" : "Lanjutkan pemutaran"} onClick={toggle}>{playing ? <Pause size={15}/> : <Play size={15}/>}</button>}
+          <button aria-label="Bagian berikutnya" disabled={index === last} onClick={() => navigate(index + 1)}><ArrowRight size={18}/></button>
+        </div>
+      </div>
+      <nav className="sw-progress" aria-label="Pilih bagian cerita">
+        {chapters.map((name, i) => <button key={name} aria-label={`Bagian ${i + 1}: ${name}`} aria-current={index === i ? "step" : undefined} onClick={() => navigate(i)}>
+          <span className={i < index ? "sw-past" : ""}>{index === i && <i key={index}
+            className={index === 0 || index === last ? "sw-static" : "sw-elapsed"}
+            style={{animationPlayState: playing && !hidden ? "running" : "paused"}}
+            onAnimationEnd={() => { if (playing && index < last) { setIndex(index + 1); if (index + 1 === last) setPlaying(false) } }}/>}</span>
+        </button>)}
+      </nav>
+    </footer>
+  </div>
 }
-function download(w:Wrapped) {
-  const canvas = document.createElement("canvas")
-  canvas.width = 1080; canvas.height = 1350
-  const c = canvas.getContext("2d"); if (!c) return
-  const gradient = c.createLinearGradient(0,0,1080,1350); gradient.addColorStop(0,"#102760"); gradient.addColorStop(1,"#1d4ed8"); c.fillStyle=gradient; c.fillRect(0,0,1080,1350)
-  c.fillStyle="#a5e5ff"; c.font="bold 28px sans-serif"; c.fillText("TRACKADEMIA  /  SEMESTER WRAPPED",70,85)
-  c.fillStyle="white"; c.font="bold 58px sans-serif"; c.fillText(w.persona,70,180,940)
-  c.font="26px sans-serif"; c.fillText(`${w.start} — ${w.end} (akhir eksklusif)`,70,235,940)
-  rows(w).forEach(([label,value],i)=> {const y=315+i*130; c.fillStyle="#a5e5ff"; c.font="26px sans-serif"; c.fillText(label,70,y,940); c.fillStyle="white"; c.font="bold 48px sans-serif"; c.fillText(value,70,y+62,940)})
-  c.font="26px sans-serif"; c.fillText(w.ended ? "Satu semester. Banyak pencapaian." : "Kilas balik sementara · semester berjalan",70,1300,940)
-  canvas.toBlob(blob=> {if(!blob)return; const url=URL.createObjectURL(blob); const a=document.createElement("a"); a.href=url; a.download=`trackademia-wrapped-${w.start}.png`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000)},"image/png")
-}
+
 export function WrappedPage() {
-  const [w,setW]=useState<Wrapped|null>(null)
-  const [error,setError]=useState("")
-  const [i,setI]=useState(0)
-  const reduced=useReducedMotion()
-  useEffect(()=>{let active=true; api<Wrapped>("/api/wrapped").then(x=>{if(active)setW(x)}).catch(e=>{if(active)setError(errorText(e))});return()=>{active=false}},[])
-  const slides=w ? rows(w) : []
-  const last=slides.length
-  const colors=["#172554","#164e63","#1e3a8a","#312e81","#134e4a","#1e40af","#0e7490","#1e3a8a"]
-  return <><Topbar crumbs={["Academic Tracker","Semester Wrapped"]} search="Cari…"/><div className="mx-auto max-w-2xl">
-    <h1 className="mb-2 text-3xl font-extrabold text-strong">Semester Wrapped</h1>
-    {error && <p role="alert" className="surface rounded-xl p-5 text-body">{error} <button className="underline" onClick={()=>location.reload()}>Coba lagi</button></p>}
-    {!w&&!error&&<p className="text-body">Memuat statistik semester…</p>}
-    {w&&<><p className="mb-4 text-sm text-subtle">{w.start} – {w.end} (eksklusif) · {w.ended?"Laporan akhir":"Preview semester berjalan"}</p>
-    <div className="overflow-hidden rounded-2xl p-6 text-white sm:p-9" style={{background:`linear-gradient(145deg,${colors[i]},#2563eb)`}} onKeyDown={e=>{if(e.key==="ArrowRight")setI(v=>Math.min(last,v+1)); if(e.key==="ArrowLeft")setI(v=>Math.max(0,v-1))}}>
-      <div className="mb-8 flex gap-1" aria-label={`Slide ${i+1} dari ${last+1}`}>{Array.from({length:last+1},(_,j)=><button key={j} aria-label={`Slide ${j+1}`} onClick={()=>setI(j)} className={`h-2 flex-1 rounded-full ${j<=i?"bg-white":"bg-white/30"}`}/>)}</div>
-      <AnimatePresence mode="wait"><motion.div key={i} initial={{opacity:0,y:reduced?0:18}} animate={{opacity:1,y:0}} exit={{opacity:0,y:reduced?0:-18}} className="flex min-h-[330px] flex-col justify-center gap-5 text-center">
-        <p className="text-xs font-semibold tracking-widest text-sky-200">TRACKADEMIA · {i+1}/{last+1}</p>
-        {i===last?<><p className="text-xl">Academic persona kamu</p><h2 className="text-4xl font-extrabold sm:text-5xl">{w.persona}</h2><p>{w.completed} tugas · {rate(w.onTimeRate)} tepat waktu · {hours(w.focusMinutes)}</p><button onClick={()=>download(w)} className="mx-auto rounded-full bg-white px-6 py-3 font-bold text-blue-800">Unduh gambar PNG</button></>:<><p className="text-xl">{slides[i][0]}</p><h2 className="text-4xl font-extrabold sm:text-5xl">{slides[i][1]}</h2>{i===6&&w.focusByCourse.map(x=><p className="text-sm" key={x.course}>{x.course} · {hours(x.minutes)}</p>)}</>}
-      </motion.div></AnimatePresence>
-      <div className="mt-6 flex justify-between"><button className="rounded-full border border-white/50 px-5 py-2 disabled:opacity-30" disabled={i===0} onClick={()=>setI(v=>v-1)}>Kembali</button><button className="rounded-full bg-white px-5 py-2 font-bold text-blue-800" onClick={()=>setI(v=>v===last?0:v+1)}>{i===last?"Ulangi":"Lanjut"}</button></div>
-    </div></>}
-  </div></>
+  const [w, setW] = useState<Wrapped | null>(null)
+  const [error, setError] = useState("")
+  const [attempt, setAttempt] = useState(0)
+  const [expanded, setExpanded] = useState(false)
+  const [canExpand, setCanExpand] = useState(false)
+  const [screenMessage, setScreenMessage] = useState("")
+  const root = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const ctrl = new AbortController()
+    api<Wrapped>("/api/wrapped", { signal: ctrl.signal, cache: "no-store" })
+      .then(report => { if (!ctrl.signal.aborted) setW(report) })
+      .catch(e => { if (!ctrl.signal.aborted) setError(errorText(e)) })
+    return () => ctrl.abort()
+  }, [attempt])
+  useEffect(() => {
+    const change = () => setExpanded(!!document.fullscreenElement)
+    const frame = requestAnimationFrame(() => setCanExpand(!!document.fullscreenEnabled))
+    document.addEventListener("fullscreenchange", change)
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("fullscreenchange", change) }
+  }, [])
+  async function fullscreen() {
+    setScreenMessage("")
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await root.current?.requestFullscreen()
+    } catch { setScreenMessage("Browser tidak mengizinkan mode layar penuh.") }
+  }
+
+  return <main className="sw-root" ref={root}>
+    <div className="sw-shell">
+      <header className="sw-header">
+        <div className="sw-brand"><Image src="/brand/trackademia-symbol-white.svg" width={29} height={29} alt="" unoptimized/><span>Trackademia</span></div>
+        {w && <div className="sw-period"><span className="sw-status">{w.ended ? "Laporan akhir" : "Pratinjau"}</span><span>{period(w)}</span></div>}
+        <div className="sw-header-actions">
+          {canExpand && <button className="sw-icon" title={expanded ? "Perkecil layar" : "Layar penuh"} aria-label={expanded ? "Perkecil layar" : "Layar penuh"} onClick={fullscreen}>{expanded ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button>}
+          <Link className="sw-exit" href="/dashboard" aria-label="Kembali ke dashboard"><span>Dashboard</span><X size={17}/></Link>
+        </div>
+      </header>
+      {screenMessage && <p className="sw-screen-msg" role="status">{screenMessage}</p>}
+      {w ? <Story w={w}/> : <div className="sw-load"><p className="sw-kicker"><i/>Semester Wrapped</p>
+        <h1 className="sw-heading">{error ? "Cerita belum termuat." : "Merangkai ceritamu…"}</h1>
+        <p className="sw-desc" role={error ? "alert" : "status"}>{error || "Menghitung tugas, waktu fokus, dan arsip semester ini."}</p>
+        {error && <button className="sw-primary" onClick={() => { setError(""); setAttempt(v => v + 1) }}>Coba lagi <ArrowRight size={17}/></button>}
+      </div>}
+    </div>
+  </main>
 }
