@@ -1,5 +1,7 @@
 "use client"
 
+import { FocusAnalytics } from "@/features/focus-timer/analytics"
+
 import { useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { BellRing, Brain, Coffee, Flame, Link2, Pause, PictureInPicture2, Play, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
@@ -86,6 +88,7 @@ export function FocusPage() {
         }
       />
 
+      <FocusAnalytics />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Reveal y={30} className="glass relative overflow-hidden rounded-2xl px-4 py-8 sm:px-8">
           <div aria-hidden className="pointer-events-none absolute inset-0 grid-bg opacity-40" />
@@ -230,13 +233,15 @@ export function FocusPage() {
             <select
               id="ft-task"
               value={t.linked?.id ?? ""}
+              disabled={t.active}
               onChange={(e) => {
                 const task = open.find((x) => x.id === e.target.value)
-                t.link(task ? { id: task.id, title: task.title } : null)
+                t.link(task ? { id: task.id, title: task.title, course: task.subject ? courseOf(task.subject).name : undefined } : null)
               }}
               className="h-11 w-full rounded-pill border border-line bg-[var(--bg-surface-solid)] px-4 text-sm font-semibold text-strong outline-none focus:border-brand"
             >
               <option value="">Tanpa tugas — fokus bebas</option>
+              {t.linked && !open.some(x => x.id === t.linked?.id) && <option value={t.linked.id}>{t.linked.title}</option>}
               {open.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.title}

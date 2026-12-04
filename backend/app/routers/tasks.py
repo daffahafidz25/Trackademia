@@ -10,6 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..deps import DB, CurrentUser, course_by_key
+from ..config import settings
+from ..google import client_for, calendar
+from ..google.client import GoogleError
 from ..models import DocType, FileItem, Notification, ReminderSettings, Subtask, Task, User, aware
 from ..schemas import Model
 from .files import MAX_FILES, remove_file, store_uploads
@@ -190,6 +193,20 @@ def generate_reminders(db: DB, user: User, now: datetime | None = None) -> None:
     db.commit()
 
 
+def _sync_task(db: DB, user: User, t: Task, delete: bool = False):
+    with client_for(db, user, settings.google_calendar_scope) as g:
+        if g is None:
+            return
+        try:
+            if delete:
+                calendar.remove_task(g, g.acct, t)
+            else:
+                calendar.push_task(g, g.acct, t)
+        except GoogleError:
+            if delete:
+                raise HTTPException(502, "Gagal menghapus agenda Google; coba lagi.")
+
+
 # ───────────────────────────── tasks ─────────────────────────────
 @router.get("/tasks", response_model=list[TaskOut])
 def list_tasks(db: DB, user: CurrentUser):
@@ -205,8 +222,10 @@ def create_task(body: TaskIn, db: DB, user: CurrentUser):
         t.done_at = datetime.now(UTC)
     db.add(t)
     _notify(db, user, "added", f"Tugas “{t.title}” ditambahkan." + (" Pengingat dijadwalkan." if t.reminder else ""))
+    t.gcal_pending = True
     db.commit()
     db.refresh(t)
+    _sync_task(db, user, t)
     return to_out(t)
 
 
@@ -223,15 +242,19 @@ def update_task(tid: str, body: TaskIn, db: DB, user: CurrentUser):
         t.done_at = None
     for f in t.attachments:  # keep the "dari tugas" label in My File in sync with the title
         f.source_task = t.title
+    t.gcal_pending = True
     db.commit()
     db.refresh(t)
+    _sync_task(db, user, t)
     return to_out(t)
 
 
 @router.delete("/tasks/{tid}", status_code=204)
 def delete_task(tid: str, db: DB, user: CurrentUser):
     """Lampiran tetap ada di My File (hanya tautannya ke tugas yang dilepas)."""
-    db.delete(_get(db, user, tid))
+    t = _get(db, user, tid)
+    _sync_task(db, user, t, delete=True)
+    db.delete(t)
     db.commit()
     return Response(status_code=204)
 

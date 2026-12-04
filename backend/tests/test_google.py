@@ -136,7 +136,8 @@ def test_connect_flow_bootstraps_drive_and_calendar(client, google, tmp_path):
     # only the root folder up front — no empty folders for matkul without files (demo rows have no bytes)
     assert sorted(f["name"] for f in google.folders.values()) == ["Academic Tracker"]
     # demo data: 12 of 14 jadwal are marked "sinkron ke Google Calendar"
-    assert len(google.events) == 12
+    assert sum("trackademiaSessionId" in e["extendedProperties"]["private"] for e in google.events.values()) == 12
+    assert sum("trackademiaTaskId" in e["extendedProperties"]["private"] for e in google.events.values()) == len(client.get("/api/tasks").json())
     ev = next(e for e in google.events.values() if e["summary"] == "Basis Data (Kuliah)")
     assert ev["start"] == {"dateTime": "2026-08-26T10:00:00", "timeZone": "Asia/Jakarta"}
     assert ev["recurrence"] == ["RRULE:FREQ=WEEKLY;UNTIL=20261213T165900Z"]
@@ -192,7 +193,7 @@ def test_session_changes_mirror_calendar(client, google):
     before = len(google.events)
     s = client.post("/api/sessions", json={"subject": "ddp", "type": "Kuliah", "day": 5, "start": 480, "end": 580, "room": "R. 1", "reminder": 30}).json()
     assert s["gcalLinked"] and len(google.events) == before + 1
-    ev = next(e for e in google.events.values() if e["extendedProperties"]["private"]["trackademiaSessionId"] == s["id"])
+    ev = next(e for e in google.events.values() if e["extendedProperties"]["private"].get("trackademiaSessionId") == s["id"])
     assert ev["start"]["dateTime"] == "2026-08-29T08:00:00"
 
     client.patch(f"/api/sessions/{s['id']}", json={"start": 540, "end": 640})
@@ -210,7 +211,7 @@ def test_session_changes_mirror_calendar(client, google):
 def test_pull_applies_changes_made_in_google_calendar(client, google):
     connect(client, "calendar")
     sessions = {s["id"]: s for s in client.get("/api/sessions").json()}
-    by_sid = {e["extendedProperties"]["private"]["trackademiaSessionId"]: e for e in google.events.values()}
+    by_sid = {e["extendedProperties"]["private"]["trackademiaSessionId"]: e for e in google.events.values() if "trackademiaSessionId" in e["extendedProperties"]["private"]}
     moved_sid, gone_sid = list(by_sid)[:2]
     # user drags one class to Thursday 13:30–15:10 (sent back in UTC) and changes the room …
     by_sid[moved_sid]["start"] = {"dateTime": "2026-08-27T06:30:00Z"}
@@ -250,3 +251,22 @@ def test_disconnect_revokes_and_forgets(client, google):
     assert st["email"] is None and not st["drive"]["connected"] and not st["calendar"]["connected"]
     assert not any(s["gcalLinked"] for s in client.get("/api/sessions").json())
     assert client.post("/api/google/calendar/sync").status_code == 409
+
+
+def test_deadline_create_move_update_delete(client, google):
+    connect(client, "calendar")
+    payload = {"title": "Tes deadline dua arah", "subject": "basdat", "deadline": "2026-12-06T12:00:00+07:00"}
+    r = client.post("/api/tasks", json=payload)
+    assert r.status_code == 201
+    tid = r.json()["id"]
+    ev = next(e for e in google.events.values() if e["extendedProperties"]["private"].get("trackademiaTaskId") == tid)
+    assert ev["end"]["dateTime"] == "2026-12-06T05:00:00+00:00"
+    ev["end"] = {"dateTime": "2026-12-07T13:30:00+07:00"}
+    assert client.post("/api/google/calendar/pull").json()["taskUpdated"] == 1
+    t = next(t for t in client.get("/api/tasks").json() if t["id"] == tid)
+    assert datetime.fromisoformat(t["deadline"]) == datetime.fromisoformat("2026-12-07T13:30:00+07:00")
+    payload["deadline"] = "2026-12-08T09:00:00+07:00"
+    assert client.put(f"/api/tasks/{tid}", json=payload).status_code == 200
+    assert google.events[ev["id"]]["end"]["dateTime"] == "2026-12-08T02:00:00+00:00"
+    assert client.delete(f"/api/tasks/{tid}").status_code == 204
+    assert ev["id"] not in google.events

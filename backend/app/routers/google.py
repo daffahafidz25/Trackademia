@@ -12,7 +12,7 @@ from ..config import settings
 from ..deps import DB, CurrentUser
 from ..google import account_of, calendar, client_for, drive
 from ..google.client import GoogleClient, GoogleError, authorization_url, exchange_code, has_scope, revoke, save_tokens
-from ..models import ClassSession, DriveFolder, FileItem, aware
+from ..models import ClassSession, DriveFolder, FileItem, Task, aware
 
 router = APIRouter(prefix="/api/google", tags=["google"])
 _state = URLSafeTimedSerializer(settings.secret_key, salt="trackademia-google-oauth")
@@ -111,6 +111,7 @@ def disconnect(db: DB, user: CurrentUser):
         db.delete(acct)
         db.query(DriveFolder).filter_by(user_id=user.id).delete()
         db.query(ClassSession).filter_by(user_id=user.id).update({ClassSession.gcal_event_id: None})
+        db.query(Task).filter_by(user_id=user.id).update({Task.gcal_event_id: None, Task.gcal_pending: True})
         db.query(FileItem).filter_by(user_id=user.id).update({FileItem.drive_status: None})
         db.commit()
     return Response(status_code=204)
@@ -136,5 +137,25 @@ def sync_calendar(db: DB, user: CurrentUser):
             raise HTTPException(409, "Google Calendar belum terhubung.")
         try:
             return calendar.sync_all(g, db, g.acct)
+        except GoogleError as e:
+            _fail(e)
+
+
+@router.post("/calendar/pull")
+def pull_calendar(db: DB, user: CurrentUser):
+    """Read remote edits and retry unsent deadline updates without rewriting every event."""
+    _require_configured()
+    with client_for(db, user, settings.google_calendar_scope) as g:
+        if g is None:
+            raise HTTPException(409, "Google Calendar belum terhubung.")
+        try:
+            result = calendar.pull(g, db, g.acct)
+            for s in db.query(ClassSession).filter_by(user_id=user.id).all():
+                if s.gcal_pending or (s.synced and not s.gcal_event_id):
+                    calendar.push(g, g.acct, s)
+            for t in db.query(Task).filter_by(user_id=user.id).all():
+                if t.gcal_pending or not t.gcal_event_id:
+                    calendar.push_task(g, g.acct, t)
+            return result
         except GoogleError as e:
             _fail(e)
