@@ -5,12 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from ..config import settings
 from ..deps import DB, CurrentUser
-from ..models import FileItem, FocusSession, Task, aware
+from ..models import Course, FileItem, FocusSession, Task, aware
 from ..schemas import Model
 
 router = APIRouter(prefix="/api", tags=["productivity"])
@@ -71,28 +71,77 @@ def record_focus(body: FocusIn, db: DB, user: CurrentUser):
 def wrapped(db: DB, user: CurrentUser):
     start = datetime.combine(settings.semester_start, datetime.min.time(), WIB).astimezone(UTC)
     end = start + timedelta(weeks=settings.semester_weeks)
-    def within(dt):
-        return dt is not None and start <= aware(dt) < end
-    tasks = db.scalars(select(Task).where(Task.user_id == user.id)).unique().all()
-    completed = [t for t in tasks if within(t.done_at)]
-    due = [t for t in tasks if within(t.deadline)]
-    courses = Counter(t.course.name for t in due if t.course)
-    days = Counter(aware(t.done_at).astimezone(WIB).weekday() for t in completed)
-    on_time = sum(aware(t.done_at) <= aware(t.deadline) for t in completed)
-    avg = sum((aware(t.deadline) - aware(t.done_at)).total_seconds() for t in completed) / len(completed) / 3600 if completed else None
-    files = db.scalars(select(FileItem).where(FileItem.user_id == user.id)).all()
-    focus = db.scalars(select(FocusSession).where(FocusSession.user_id == user.id)).all()
-    minutes = Counter()
-    for s in focus:
-        if within(s.ended_at):
-            minutes[s.course_name or "Fokus bebas"] += s.duration_seconds / 60
-    rate = round(on_time / len(completed) * 100, 1) if completed else None
-    total = sum(minutes.values())
-    persona = "The Fresh Starter" if not completed and not total else "The Deadline Slayer" if rate is not None and rate >= 90 else "The Deep Focus Master" if total >= 600 else "The Consistent Learner"
-    return {"start": settings.semester_start.isoformat(), "end": end.astimezone(WIB).date().isoformat(),
-            "ended": datetime.now(UTC) >= end, "completed": len(completed),
-            "topCourse": courses.most_common(1)[0][0] if courses else None,
-            "onTimeRate": rate, "averageLeadHours": round(avg, 1) if avg is not None else None,
-            "productiveDay": DAYS[days.most_common(1)[0][0]] if days else None,
-            "files": sum(within(f.created_at) for f in files), "focusMinutes": total,
-            "focusByCourse": [{"course": c, "minutes": m} for c, m in minutes.most_common()], "persona": persona}
+    completed = db.execute(
+        select(Task.done_at, Task.deadline).where(
+            Task.user_id == user.id, Task.done_at >= start, Task.done_at < end
+        )
+    ).all()
+    days = Counter()
+    hours = Counter()
+    on_time = 0
+    lead_seconds = 0.0
+    for done_at, deadline in completed:
+        done = aware(done_at)
+        local = done.astimezone(WIB)
+        days[local.weekday()] += 1
+        hours[local.hour] += 1
+        margin = (aware(deadline) - done).total_seconds()
+        lead_seconds += margin
+        on_time += margin >= 0
+
+    # Workload follows the deadline, including tasks still open and tasks finished in another term.
+    task_count = func.count(Task.id)
+    ranking = [
+        {"key": key, "course": name, "tasks": count}
+        for key, name, count in db.execute(
+            select(Course.key, Course.name, task_count)
+            .join(Task, Task.course_id == Course.id)
+            .where(Course.user_id == user.id, Task.user_id == user.id, Task.deadline >= start, Task.deadline < end)
+            .group_by(Course.id, Course.key, Course.name)
+            .order_by(task_count.desc(), func.lower(Course.name), Course.key)
+        )
+    ]
+    file_counts = dict(db.execute(
+        select(FileItem.source_kind, func.count(FileItem.id))
+        .where(FileItem.user_id == user.id, FileItem.created_at >= start, FileItem.created_at < end)
+        .group_by(FileItem.source_kind)
+    ).all())
+    seconds = func.sum(FocusSession.duration_seconds)
+    focus_course = func.coalesce(FocusSession.course_name, "Fokus bebas")
+    focus = db.execute(
+        select(focus_course, seconds, func.count(FocusSession.id))
+        .where(FocusSession.user_id == user.id, FocusSession.ended_at >= start, FocusSession.ended_at < end)
+        .group_by(focus_course)
+        .order_by(seconds.desc(), focus_course)
+    ).all()
+
+    count = len(completed)
+    rate = round(on_time / count * 100, 1) if count else None
+    avg_minutes = lead_seconds / count / 60 if count else None
+    total_minutes = sum(row[1] for row in focus) / 60
+    if not count and not total_minutes:
+        persona = "The Fresh Starter"
+    elif rate is not None and rate >= 90:
+        persona = "The Deadline Slayer"
+    elif total_minutes >= 600:
+        persona = "The Deep Focus Master"
+    else:
+        persona = "The Consistent Learner"
+
+    # In a tie, keep the earliest weekday/hour as the headline. The chart retains every count.
+    peak_day = max(range(7), key=lambda day: days[day])
+    peak_hour = max(range(24), key=lambda hour: hours[hour])
+    return {
+        "start": settings.semester_start.isoformat(), "end": end.astimezone(WIB).date().isoformat(),
+        "ended": datetime.now(UTC) >= end, "completed": count,
+        "topCourse": ranking[0]["course"] if ranking else None, "courseRanking": ranking,
+        "onTimeCount": on_time, "onTimeRate": rate, "averageLeadMinutes": avg_minutes,
+        "averageLeadHours": round(avg_minutes / 60, 1) if count else None,
+        "productiveDay": DAYS[peak_day] if count else None,
+        "weekdayCounts": [days[day] for day in range(7)],
+        "peakHour": peak_hour if count else None, "peakHourCount": hours[peak_hour],
+        "files": sum(file_counts.values()), "taskFiles": file_counts.get("tugas", 0),
+        "focusMinutes": total_minutes, "focusSessions": sum(row[2] for row in focus),
+        "focusByCourse": [{"course": name, "minutes": duration / 60} for name, duration, _ in focus],
+        "persona": persona,
+    }

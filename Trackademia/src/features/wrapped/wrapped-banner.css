@@ -1,0 +1,15 @@
+.sw-banner {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
+  justify-content: space-between; gap: 1rem; padding: clamp(1.25rem, 3vw, 2.5rem);
+  margin-bottom: 1.25rem; border-radius: 1.5rem; color: #fffaf1;
+  background: radial-gradient(ellipse at 85% 160%, #593c73, transparent 64%), #201827;
+}
+.sw-banner-copy { position: relative; z-index: 1; display: grid; gap: .45rem; max-width: 72%; }
+.sw-banner-title { font-size: clamp(1.25rem, 2.7vw, 2.45rem); letter-spacing: -.055em; font-weight: 800; line-height: 1.05; }
+.sw-banner-title em { font-family: var(--font-instrument), Georgia, serif; font-weight: 400; color: #c5abff; font-size: 1.15em; }
+.sw-banner-copy > span:last-child { color: #d8cede; font-size: .83rem; }
+.sw-banner-print { position: absolute; inset: -51% 6% -48% auto; aspect-ratio: 1; background: url('/wrapped/semester-loop.webp') center / contain no-repeat; transform: rotate(-15deg); transition: transform .4s ease; opacity: .9; }
+.sw-banner-arrow { position: relative; z-index: 1; display: grid; place-items: center; width: 2.65rem; height: 2.65rem; flex: none; border-radius: 50%; background: #d5fc69; color: #201827; }
+.sw-banner:hover .sw-banner-print { transform: rotate(-8deg) scale(1.03); }
+@media (max-width: 650px) { .sw-banner-print { right: -18%; opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .sw-banner-print { transition: none; } }
