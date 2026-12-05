@@ -8,19 +8,28 @@ Anything else returns None and the front-end keeps its illustrated paper.
 """
 
 import io
+import logging
 import re
-
-import pypdfium2 as pdfium
-from PIL import Image, ImageOps
 
 from .google.client import GoogleClient, GoogleError
 
 WIDTH = 360  # px — the grid card is ~170 css px wide, so this stays sharp on 2x screens
 MAX_HEIGHT = 540  # only the top of a very tall image matters
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+log = logging.getLogger(__name__)
+
+# Imported lazily: if the native libraries are missing on a host, only thumbnails stop working — never the whole API.
+try:
+    import pypdfium2 as pdfium
+    from PIL import Image, ImageOps
+except ImportError as e:  # pragma: no cover - depends on the host
+    pdfium = Image = ImageOps = None  # type: ignore[assignment]
+    log.warning("Thumbnail nonaktif: %s", e)
+
+AVAILABLE = pdfium is not None
 
 
-def _webp(img: Image.Image) -> bytes:
+def _webp(img) -> bytes:
     img = ImageOps.exif_transpose(img)
     if img.mode not in ("RGB", "RGBA"):
         img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
@@ -34,6 +43,8 @@ def _webp(img: Image.Image) -> bytes:
 
 
 def pdf_first_page(data: bytes) -> bytes | None:
+    if not AVAILABLE:
+        return None
     try:
         pdf = pdfium.PdfDocument(data)
     except pdfium.PdfiumError:
@@ -51,6 +62,8 @@ def pdf_first_page(data: bytes) -> bytes | None:
 
 
 def pdf_page_count(data: bytes) -> int | None:
+    if not AVAILABLE:
+        return None
     try:
         pdf = pdfium.PdfDocument(data)
     except pdfium.PdfiumError:
@@ -62,6 +75,8 @@ def pdf_page_count(data: bytes) -> int | None:
 
 
 def image(data: bytes) -> bytes | None:
+    if not AVAILABLE:
+        return None
     try:
         with Image.open(io.BytesIO(data)) as img:
             img.load()
