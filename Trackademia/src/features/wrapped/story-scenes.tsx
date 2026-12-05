@@ -1,6 +1,7 @@
 import Image from "next/image"
 import { ArrowDownToLine, ArrowRight, Check, Disc3, FileStack, Play } from "lucide-react"
-import { useState, type CSSProperties, type ReactNode } from "react"
+import { motion, useReducedMotion } from "motion/react"
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import { chapters, downloadCard, duration, num, period, two, type Wrapped } from "./report"
 
 const weekdays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
@@ -8,7 +9,7 @@ const fullDays = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"
 
 function Cover({ report }: { report: Wrapped }) {
   const year = report.start.slice(0, 4)
-  const term = Number(report.start.slice(5, 7)) >= 7 ? "Gasal" : "Genap"
+  const term = report.term
   return (
     <div className="sw-album" aria-label={`Sampul semester ${term} ${year}`}>
       <div className="sw-vinyl" aria-hidden="true" />
@@ -22,14 +23,25 @@ function Cover({ report }: { report: Wrapped }) {
 }
 
 function Scene({ index, title, children, art }: { index: number; title: ReactNode; children: ReactNode; art: ReactNode }) {
+  const reduced = useReducedMotion()
+  const [elapsed, setElapsed] = useState(false)
+  const showDetails = reduced || elapsed
+  useEffect(() => {
+    if (reduced) return
+    const timer = setTimeout(() => setElapsed(true), 1500)
+    return () => clearTimeout(timer)
+  }, [reduced])
+  const Heading = index === 0 ? "h1" : "h2"
   return (
-    <section className={`sw-scene sw-scene-${index}`} aria-label={chapters[index]}>
+    <section className={`sw-scene ${index === 0 ? "sw-cover" : "sw-scene-" + index}`} data-phase={showDetails ? "details" : "intro"} aria-label={chapters[index]}>
       <div className="sw-copy">
-        <p className="sw-kicker"><i aria-hidden="true" />{chapters[index]}</p>
-        <h2 className="sw-heading">{title}</h2>
-        {children}
+        <motion.div className="sw-headline" layout={reduced ? false : "position"} transition={{ duration: .48, ease: [.22, 1, .36, 1] }}>
+          <p className="sw-kicker"><i aria-hidden="true" />{index === 0 ? "Kilas balik akademik" : chapters[index]}</p>
+          <Heading className="sw-heading">{title}</Heading>
+        </motion.div>
+        {showDetails && <div className="sw-details">{children}</div>}
       </div>
-      <div className="sw-visual">{art}</div>
+      {showDetails && <div className="sw-visual">{art}</div>}
     </section>
   )
 }
@@ -82,15 +94,10 @@ function Finale({ w, replay }: { w: Wrapped; replay: () => void }) {
 export function StoryScene({ w, index, start, replay }: { w: Wrapped; index: number; start: () => void; replay: () => void }) {
   switch (index) {
     case 0:
-      return <section className="sw-scene sw-cover" aria-label="Pembuka">
-        <div className="sw-copy">
-          <p className="sw-kicker"><i aria-hidden="true" />Kilas balik akademik</p>
-          <h1 className="sw-heading">Semester<br/><em>Wrapped.</em></h1>
-          <p className="sw-desc">Dari tugas yang kamu tuntaskan sampai jam paling produktifmu. Ini cerita satu semestermu.</p>
-          <div className="sw-actions"><button className="sw-primary" onClick={start}><Play size={17} fill="currentColor" />Putar cerita</button><span className="sw-meta">{chapters.length} bagian</span></div>
-        </div>
-        <div className="sw-visual"><Cover report={w}/></div>
-      </section>
+      return <Scene index={0} title={<>Semester<br/><em>Wrapped.</em></>} art={<Cover report={w}/>}>
+        <p className="sw-desc">Dari tugas yang kamu tuntaskan sampai jam paling produktifmu. Ini cerita satu semestermu.</p>
+        <div className="sw-actions"><button className="sw-primary" onClick={start}><Play size={17} fill="currentColor" />Putar cerita</button><span className="sw-meta">{chapters.length} bagian</span></div>
+      </Scene>
     case 1:
       return <Scene index={1} title={<><em>{num(w.completed)}</em> tugas<br/>kamu tuntaskan.</>} art={
         <div className="sw-ticket"><span className="sw-ticket-head">Rekap tugas <Check size={28}/></span><strong>{num(w.completed)}</strong><p>Tugas selesai</p><footer><span>{period(w)}</span><span className="sw-barcode" aria-hidden="true"/></footer></div>

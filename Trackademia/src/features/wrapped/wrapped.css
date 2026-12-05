@@ -170,6 +170,12 @@
   .sw-header { min-height: 48px; }.sw-scene { padding-block: 12px; }.sw-footer { padding-block: 0 4px; }
   .sw-heading, .sw-cover .sw-heading { font-size: 49px; }.sw-kicker { margin-bottom: 7px; }.sw-desc,.sw-actions { margin-top: 11px; }
 }
+.sw-headline { width: fit-content; max-width: 100%; }
+.sw-scene[data-phase="intro"] { grid-template-columns: minmax(0, 1fr); }
+.sw-scene[data-phase="intro"] .sw-copy { justify-self: center; text-align: center; }
+.sw-scene[data-phase="intro"] .sw-kicker { justify-content: center; }
+.sw-details { animation: sw-reveal .42s ease-out both; }
+.sw-upcoming .sw-heading { font-size: clamp(54px, 9vw, 136px); }
 @media (prefers-reduced-motion: reduce) {
   .sw-root *, .sw-root *:before, .sw-root *:after { animation: none !important; transition: none !important; }
   .sw-root .sw-elapsed { animation: sw-fill 11s linear both !important; animation-play-state: paused !important; }

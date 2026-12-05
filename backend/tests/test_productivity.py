@@ -1,8 +1,11 @@
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
-from app.config import settings
-from app.models import Task
+import pytest
+
+from app.routers import productivity
+from app.db import get_db
+from app.models import Course, FileItem, FocusSession, Task, User
 
 
 def test_record_focus_idempotent_and_task_history(client):
@@ -18,43 +21,48 @@ def test_record_focus_idempotent_and_task_history(client):
     assert client.post("/api/focus/sessions", json={**payload, "durationSeconds": -1}).status_code == 422
 
 
-def test_wrapped_aggregation(client):
-    wib = timezone(timedelta(hours=7))
-    start = datetime.now(wib).date() - timedelta(days=7)
-    old = settings.semester_start
-    object.__setattr__(settings, "semester_start", start)
+@pytest.fixture
+def december(monkeypatch):
+    monkeypatch.setattr(productivity, "wrapped_now", lambda: datetime(2026, 12, 5, tzinfo=UTC))
+
+
+def test_wrapped_aggregation(client, december):
+    client.get("/api/tasks")
+    gen = client.app.dependency_overrides[get_db]()
+    db = next(gen)
     try:
-        client.get("/api/tasks")
-        gen = next(iter(client.app.dependency_overrides.values()))()
-        db = next(gen)
-        # Move seeded task completions/deadlines out of the test period.
-        for t in db.query(Task).all():
-            t.done_at = None
-            t.deadline = datetime.now(UTC) - timedelta(days=90)
+        owner = db.query(User).one()
+        course = db.query(Course).filter_by(user_id=owner.id, key="basdat").one()
+        outside = datetime(2026, 7, 20, tzinfo=UTC)
+        for task in db.query(Task).all():
+            task.done_at, task.deadline = None, outside
+        done = datetime(2026, 12, 2, 10, tzinfo=UTC)
+        for hours in (2, -1):
+            db.add(Task(id=str(uuid4()), user_id=owner.id, course_id=course.id, title="Selesai",
+                        deadline=done + timedelta(hours=hours), done_at=done))
+        db.add(FocusSession(user_id=owner.id, session_key=str(uuid4()), course_name=course.name,
+                            ended_at=done, duration_seconds=1800))
         db.commit()
-        gen.close()
-        now = datetime.now(UTC)
-        t = client.post("/api/tasks", json={"title": "Tepat waktu", "subject": "basdat", "deadline": (now + timedelta(hours=2)).isoformat(), "subtasks": [{"title":"Selesai", "done":True}]}).json()
-        client.post("/api/tasks", json={"title": "Terlambat", "subject": "basdat", "deadline": (now - timedelta(hours=1)).isoformat(), "subtasks": [{"title":"Selesai", "done":True}]})
-        r = client.post("/api/focus/sessions", json={"sessionKey": str(uuid4()), "taskId": t["id"], "endedAt": now.isoformat(), "durationSeconds": 1800})
-        assert r.status_code == 201
         w = client.get("/api/wrapped").json()
         assert w["completed"] == 2
         assert w["onTimeRate"] == 50 and w["averageLeadHours"] == 0.5
         assert w["topCourse"] == "Basis Data" and w["focusMinutes"] == 30
-        assert w["focusByCourse"] == [{"course":"Basis Data", "minutes":30}]
+        assert w["focusByCourse"] == [{"course": "Basis Data", "minutes": 30}]
     finally:
-        object.__setattr__(settings, "semester_start", old)
+        gen.close()
 
 
-def test_wrapped_ranking_local_time_and_semester_edges(client):
-    from app.db import get_db
-    from app.models import Course, FileItem, FocusSession, User
-
+@pytest.mark.parametrize(("view", "start_local", "end_local", "term"), [
+    ("2026-07-15", "2026-02-01", "2026-07-01", "Genap"),
+    ("2027-01-15", "2026-08-01", "2027-01-01", "Ganjil"),
+])
+def test_wrapped_ranking_local_time_and_semester_edges(client, monkeypatch, view, start_local, end_local, term):
+    monkeypatch.setattr(productivity, "wrapped_now", lambda: datetime.fromisoformat(view).replace(tzinfo=UTC))
     client.get("/api/me")
-    period_start = datetime.combine(settings.semester_start, datetime.min.time(), timezone(timedelta(hours=7)))
+    wib = timezone(timedelta(hours=7))
+    period_start = datetime.fromisoformat(start_local).replace(tzinfo=wib)
     start = period_start.astimezone(UTC)
-    end = start + timedelta(weeks=settings.semester_weeks)
+    end = datetime.fromisoformat(end_local).replace(tzinfo=wib).astimezone(UTC)
     gen = client.app.dependency_overrides[get_db]()
     db = next(gen)
     try:
@@ -73,6 +81,7 @@ def test_wrapped_ranking_local_time_and_semester_edges(client):
             db.add(Task(id=str(uuid4()), user_id=user.id, course_id=course.id if course else None,
                         title="Wrapped", deadline=due, done_at=done))
 
+        task(courses[0], start - timedelta(microseconds=1), start - timedelta(microseconds=1))
         task(courses[0], start, start)
         task(courses[0], start + timedelta(hours=2), None)
         task(courses[1], start + timedelta(hours=1), end)
@@ -86,6 +95,7 @@ def test_wrapped_ranking_local_time_and_semester_edges(client):
                             name="A.pdf", ext="pdf", size_kb=1, semester="Test", source_kind=source, created_at=when))
         db.commit()
         report = client.get("/api/wrapped").json()
+        assert (report["term"], report["start"], report["end"], report["ended"]) == (term, start_local, end_local, True)
         assert report["completed"] == report["onTimeCount"] == 2
         assert report["onTimeRate"] == 100
         assert report["courseRanking"] == [
@@ -104,3 +114,32 @@ def test_wrapped_ranking_local_time_and_semester_edges(client):
         assert empty["peakHour"] is None and empty["productiveDay"] is None
     finally:
         gen.close()
+
+
+@pytest.mark.parametrize(("instant", "term", "available", "ended", "opens", "closes", "change"), [
+    ("2026-01-31T16:59:59", "Ganjil", True, True, "2025-12-01", "2026-02-01", "2026-02-01"),
+    ("2026-01-31T17:00:00", "Genap", False, None, "2026-06-01", "2026-08-01", "2026-06-01"),
+    ("2026-05-31T16:59:59", "Genap", False, None, "2026-06-01", "2026-08-01", "2026-06-01"),
+    ("2026-05-31T17:00:00", "Genap", True, False, "2026-06-01", "2026-08-01", "2026-07-01"),
+    ("2026-06-30T17:00:00", "Genap", True, True, "2026-06-01", "2026-08-01", "2026-08-01"),
+    ("2026-07-31T16:59:59", "Genap", True, True, "2026-06-01", "2026-08-01", "2026-08-01"),
+    ("2026-07-31T17:00:00", "Ganjil", False, None, "2026-12-01", "2027-02-01", "2026-12-01"),
+    ("2026-11-30T16:59:59", "Ganjil", False, None, "2026-12-01", "2027-02-01", "2026-12-01"),
+    ("2026-11-30T17:00:00", "Ganjil", True, False, "2026-12-01", "2027-02-01", "2027-01-01"),
+    ("2026-12-31T17:00:00", "Ganjil", True, True, "2026-12-01", "2027-02-01", "2027-02-01"),
+])
+def test_wrapped_window(client, monkeypatch, instant, term, available, ended, opens, closes, change):
+    monkeypatch.setattr(productivity, "wrapped_now", lambda: datetime.fromisoformat(instant).replace(tzinfo=UTC))
+    status = client.get("/api/wrapped/availability").json()
+    assert status["available"] is available and status["term"] == term
+    midnight = "T00:00:00+07:00"
+    assert status["opensAt"] == opens + midnight
+    assert status["closesAt"] == closes + midnight
+    assert status["changesAt"] == change + midnight
+    result = client.get("/api/wrapped")
+    assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+    report = result.json()
+    if available:
+        assert report["ended"] is ended and "completed" in report
+    else:
+        assert report == status and "completed" not in report

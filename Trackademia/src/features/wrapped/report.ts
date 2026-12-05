@@ -1,4 +1,7 @@
+export type SemesterTerm = "Ganjil" | "Genap"
+
 export type Wrapped = {
+  term: SemesterTerm
   start: string
   end: string
   ended: boolean
@@ -74,7 +77,7 @@ export async function downloadCard(w: Wrapped) {
   line("Trackademia", 66, 88, "bold 34px sans-serif", "#211730")
   line("Semester", 60, 272, "bold 112px sans-serif", "#211730", 610)
   line("Wrapped.", 62, 391, "italic 140px Georgia", "#211730", 595)
-  line(period(w), 66, 460, "28px sans-serif", "#211730")
+  line(`Semester ${w.term} · ${period(w)}`, 66, 460, "28px sans-serif", "#211730", 585)
   line(w.persona, 64, 603, "bold 55px sans-serif", "#d5fc69")
   const topCourses = w.courseRanking.filter(row => row.tasks === w.courseRanking[0]?.tasks)
   const busiestDays = w.weekdayCounts.filter(count => count > 0 && count === Math.max(...w.weekdayCounts))

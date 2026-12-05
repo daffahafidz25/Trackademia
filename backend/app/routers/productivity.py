@@ -1,14 +1,14 @@
 """Persist completed focus sessions and calculate semester statistics from user-owned rows."""
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from ..config import settings
 from ..deps import DB, CurrentUser
 from ..models import Course, FileItem, FocusSession, Task, aware
 from ..schemas import Model
@@ -67,10 +67,57 @@ def record_focus(body: FocusIn, db: DB, user: CurrentUser):
     return serialize(session)
 
 
+def wrapped_now() -> datetime:
+    return datetime.now(WIB)
+
+
+@dataclass(frozen=True)
+class WrappedSemester:
+    term: str
+    start: datetime
+    end: datetime         # exclusive WIB boundary for activity
+    opens: datetime
+    closes: datetime      # exclusive WIB boundary for viewing
+
+    def status(self, now: datetime) -> dict:
+        # The preview also becomes a final report while the viewing window is open.
+        next_change = next(boundary for boundary in (self.opens, self.end, self.closes) if boundary > now)
+        return {
+            "term": self.term, "available": self.opens <= now < self.closes,
+            "opensAt": self.opens.isoformat(), "closesAt": self.closes.isoformat(),
+            "serverTime": now.astimezone(WIB).isoformat(), "changesAt": next_change.isoformat(),
+        }
+
+
+def wrapped_semester(now: datetime) -> WrappedSemester:
+    local = now.astimezone(WIB)
+    year = local.year
+    if 2 <= local.month <= 7:
+        return WrappedSemester("Genap", datetime(year, 2, 1, tzinfo=WIB), datetime(year, 7, 1, tzinfo=WIB),
+                               datetime(year, 6, 1, tzinfo=WIB), datetime(year, 8, 1, tzinfo=WIB))
+    if local.month == 1:
+        year -= 1
+    return WrappedSemester("Ganjil", datetime(year, 8, 1, tzinfo=WIB), datetime(year + 1, 1, 1, tzinfo=WIB),
+                           datetime(year, 12, 1, tzinfo=WIB), datetime(year + 1, 2, 1, tzinfo=WIB))
+
+
+@router.get("/wrapped/availability")
+def wrapped_availability(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    now = wrapped_now()
+    return wrapped_semester(now).status(now)
+
+
 @router.get("/wrapped")
-def wrapped(db: DB, user: CurrentUser):
-    start = datetime.combine(settings.semester_start, datetime.min.time(), WIB).astimezone(UTC)
-    end = start + timedelta(weeks=settings.semester_weeks)
+def wrapped(db: DB, user: CurrentUser, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    now = wrapped_now()
+    semester = wrapped_semester(now)
+    window = semester.status(now)
+    if not window["available"]:
+        return window
+
+    start, end = semester.start.astimezone(UTC), semester.end.astimezone(UTC)
     completed = db.execute(
         select(Task.done_at, Task.deadline).where(
             Task.user_id == user.id, Task.done_at >= start, Task.done_at < end
@@ -132,8 +179,9 @@ def wrapped(db: DB, user: CurrentUser):
     peak_day = max(range(7), key=lambda day: days[day])
     peak_hour = max(range(24), key=lambda hour: hours[hour])
     return {
-        "start": settings.semester_start.isoformat(), "end": end.astimezone(WIB).date().isoformat(),
-        "ended": datetime.now(UTC) >= end, "completed": count,
+        **window,
+        "start": semester.start.date().isoformat(), "end": semester.end.date().isoformat(),
+        "ended": now >= end, "completed": count,
         "topCourse": ranking[0]["course"] if ranking else None, "courseRanking": ranking,
         "onTimeCount": on_time, "onTimeRate": rate, "averageLeadMinutes": avg_minutes,
         "averageLeadHours": round(avg_minutes / 60, 1) if count else None,
