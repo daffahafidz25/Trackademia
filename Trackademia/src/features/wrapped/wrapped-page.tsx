@@ -2,9 +2,10 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Pause, Play, X } from "lucide-react"
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { api, errorText } from "@/lib/api"
+import { openingDate, useWrappedWindow, type WrappedWindow } from "./use-wrapped-window"
+import { useStorySound } from "./use-story-sound"
 import { chapters, period, two, type Wrapped } from "./report"
 import { StoryScene } from "./story-scenes"
 import "./wrapped.css"
@@ -15,19 +16,28 @@ function Story({ w }: { w: Wrapped }) {
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [hidden, setHidden] = useState(false)
+  const { muted, toggleSound, setAmbience, playTurn } = useStorySound()
   const touch = useRef<{ x: number; y: number } | null>(null)
-  const navigate = useCallback((target: number) => {
-    setIndex(Math.max(0, Math.min(last, target)))
-    setPlaying(false)
-  }, [])
+  const change = useCallback((target: number, autoplay: boolean) => {
+    const next = Math.max(0, Math.min(last, target))
+    if (index !== next) {
+      playTurn()
+      setIndex(next)
+    }
+    setPlaying(autoplay && next > 0 && next < last)
+  }, [index, playTurn])
+  const navigate = useCallback((target: number) => change(target, false), [change])
   const start = useCallback(() => {
-    setIndex(1)
-    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-  }, [])
+    setAmbience(true)
+    change(1, !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  }, [change, setAmbience])
   const toggle = useCallback(() => {
     if (index === 0 || index === last) start()
-    else setPlaying(v => !v)
-  }, [index, start])
+    else {
+      setPlaying(!playing)
+      setAmbience(!playing)
+    }
+  }, [index, playing, setAmbience, start])
 
   useEffect(() => {
     const visibility = () => setHidden(document.hidden)
@@ -70,6 +80,7 @@ function Story({ w }: { w: Wrapped }) {
       <div className="sw-foot-row">
         <div className="sw-chapter" aria-live="polite" aria-atomic="true"><span>{two(index + 1)} <i>/ {two(chapters.length)}</i></span><b>{chapters[index]}</b></div>
         <div className="sw-controls">
+          <button aria-label={muted ? "Aktifkan suara" : "Matikan suara"} title={muted ? "Aktifkan suara" : "Matikan suara"} onClick={toggleSound}>{muted ? <VolumeX size={17}/> : <Volume2 size={17}/>}</button>
           <button aria-label="Bagian sebelumnya" disabled={!index} onClick={() => navigate(index - 1)}><ArrowLeft size={18}/></button>
           {index > 0 && index < last && <button aria-label={playing ? "Jeda cerita" : "Lanjutkan pemutaran"} onClick={toggle}>{playing ? <Pause size={15}/> : <Play size={15}/>}</button>}
           <button aria-label="Bagian berikutnya" disabled={index === last} onClick={() => navigate(index + 1)}><ArrowRight size={18}/></button>
@@ -80,7 +91,7 @@ function Story({ w }: { w: Wrapped }) {
           <span className={i < index ? "sw-past" : ""}>{index === i && <i key={index}
             className={index === 0 || index === last ? "sw-static" : "sw-elapsed"}
             style={{animationPlayState: playing && !hidden ? "running" : "paused"}}
-            onAnimationEnd={() => { if (playing && index < last) { setIndex(index + 1); if (index + 1 === last) setPlaying(false) } }}/>}</span>
+            onAnimationEnd={() => { if (playing && !hidden && index < last) change(index + 1, true) }}/>}</span>
         </button>)}
       </nav>
     </footer>
@@ -88,20 +99,13 @@ function Story({ w }: { w: Wrapped }) {
 }
 
 export function WrappedPage() {
-  const [w, setW] = useState<Wrapped | null>(null)
-  const [error, setError] = useState("")
-  const [attempt, setAttempt] = useState(0)
+  type Feed = WrappedWindow & (({ available: true } & Wrapped) | { available: false })
+  const { data, error, retry } = useWrappedWindow<Feed>("/api/wrapped")
+  const w = data?.available ? data : null
   const [expanded, setExpanded] = useState(false)
   const [canExpand, setCanExpand] = useState(false)
   const [screenMessage, setScreenMessage] = useState("")
   const root = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const ctrl = new AbortController()
-    api<Wrapped>("/api/wrapped", { signal: ctrl.signal, cache: "no-store" })
-      .then(report => { if (!ctrl.signal.aborted) setW(report) })
-      .catch(e => { if (!ctrl.signal.aborted) setError(errorText(e)) })
-    return () => ctrl.abort()
-  }, [attempt])
   useEffect(() => {
     const change = () => setExpanded(!!document.fullscreenElement)
     const frame = requestAnimationFrame(() => setCanExpand(!!document.fullscreenEnabled))
@@ -120,17 +124,21 @@ export function WrappedPage() {
     <div className="sw-shell">
       <header className="sw-header">
         <div className="sw-brand"><Image src="/brand/trackademia-symbol-white.svg" width={29} height={29} alt="" unoptimized/><span>Trackademia</span></div>
-        {w && <div className="sw-period"><span className="sw-status">{w.ended ? "Laporan akhir" : "Pratinjau"}</span><span>{period(w)}</span></div>}
+        {w && <div className="sw-period"><span className="sw-status">{w.ended ? "Laporan akhir" : "Pratinjau"}</span><span>{w.term} · {period(w)}</span></div>}
         <div className="sw-header-actions">
           {canExpand && <button className="sw-icon" title={expanded ? "Perkecil layar" : "Layar penuh"} aria-label={expanded ? "Perkecil layar" : "Layar penuh"} onClick={fullscreen}>{expanded ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}</button>}
           <Link className="sw-exit" href="/dashboard" aria-label="Kembali ke dashboard"><span>Dashboard</span><X size={17}/></Link>
         </div>
       </header>
       {screenMessage && <p className="sw-screen-msg" role="status">{screenMessage}</p>}
-      {w ? <Story w={w}/> : <div className="sw-load"><p className="sw-kicker"><i/>Semester Wrapped</p>
+      {data?.available === false ? <section className="sw-load sw-upcoming">
+        <p className="sw-kicker"><i aria-hidden="true"/>Semester Wrapped</p>
+        <h1 className="sw-heading">Akan <em>datang.</em></h1>
+        <p className="sw-desc">Wrapped semester {data.term.toLowerCase()} bisa kamu buka mulai {openingDate(data)} pukul 00.00 WIB.</p>
+      </section> : w ? <Story w={w}/> : <div className="sw-load"><p className="sw-kicker"><i/>Semester Wrapped</p>
         <h1 className="sw-heading">{error ? "Cerita belum termuat." : "Merangkai ceritamu…"}</h1>
         <p className="sw-desc" role={error ? "alert" : "status"}>{error || "Menghitung tugas, waktu fokus, dan arsip semester ini."}</p>
-        {error && <button className="sw-primary" onClick={() => { setError(""); setAttempt(v => v + 1) }}>Coba lagi <ArrowRight size={17}/></button>}
+        {error && <button className="sw-primary" onClick={retry}>Coba lagi <ArrowRight size={17}/></button>}
       </div>}
     </div>
   </main>

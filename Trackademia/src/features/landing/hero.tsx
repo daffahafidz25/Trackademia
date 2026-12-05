@@ -63,7 +63,7 @@ export function Hero() {
             <span className="inline-flex items-center gap-1 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#38BDF8)] px-2.5 py-0.5 text-[11px] font-bold text-white">
               <Sparkles className="size-3" /> Baru
             </span>
-            Semester Wrapped 2026 sudah hadir
+            Semester Wrapped · Juni & Desember
             <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
           </motion.a>
 
