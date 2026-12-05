@@ -18,7 +18,7 @@ from ..deps import DB, CurrentUser, course_by_key
 from ..google import client_for
 from ..google import drive as gdrive
 from ..models import Course, DocType, FileItem, User, aware
-from .. import storage
+from .. import storage, thumbnails
 from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource, Model
 
 router = APIRouter(prefix="/api/files", tags=["my file"])
@@ -64,8 +64,8 @@ def _safe(part: str) -> str:
 
 
 def _count_pdf_pages(data: bytes) -> int:
-    # good-enough estimate without a PDF library: count page objects
-    return max(1, len(re.findall(rb"/Type\s*/Page(?!s)", data)))
+    # exact count from pdfium; a damaged PDF falls back to counting page objects
+    return thumbnails.pdf_page_count(data) or max(1, len(re.findall(rb"/Type\s*/Page(?!s)", data)))
 
 
 def _require_doc_type(db: DB, user: User, name: str) -> None:
@@ -288,3 +288,19 @@ def download_file(file_id: str, db: DB, user: CurrentUser, inline: bool = False)
     quoted = quote(name)
     cd = f'{disposition}; filename="{name}"' if quoted == name else f"{disposition}; filename*=utf-8''{quoted}"
     return Response(storage.read(db, f), media_type=media_type, headers={"Content-Disposition": cd})
+
+
+@router.get("/{file_id}/thumbnail", name="Thumbnail halaman pertama")
+def thumbnail(file_id: str, db: DB, user: CurrentUser):
+    """Small WebP of the first page for the grid view. 404 = no real preview, the UI keeps its illustration."""
+    f = _get(db, user, file_id)
+    data = storage.read(db, f) if storage.has_bytes(db, f) else None
+    thumb = thumbnails.render(f.ext, data) if data is not None else None
+    if thumb is None and f.drive_file_id:
+        with client_for(db, user, settings.google_drive_scope) as g:
+            if g is not None:
+                thumb = thumbnails.from_drive(g, f.drive_file_id)
+    if thumb is None:
+        raise HTTPException(404, "Belum ada thumbnail untuk file ini.")
+    # a file's bytes never change after upload, so the browser may keep the thumbnail
+    return Response(thumb, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})
