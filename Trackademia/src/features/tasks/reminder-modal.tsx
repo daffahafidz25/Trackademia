@@ -35,7 +35,7 @@ export function ReminderModal({ open, cfg, onClose, onSave }: { open: boolean; c
             transition={{ duration: 0.3, ease: EASE }}
             className="surface relative flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-xl shadow-[var(--shadow-pop)]"
           >
-            <Form cfg={cfg} onClose={onClose} onSave={onSave} />
+            <ReminderForm cfg={cfg} onClose={onClose} onSave={onSave} />
           </motion.div>
         </div>
       )}
@@ -44,7 +44,8 @@ export function ReminderModal({ open, cfg, onClose, onSave }: { open: boolean; c
   )
 }
 
-function Form({ cfg, onClose, onSave }: { cfg: ReminderCfg; onClose: () => void; onSave: (c: ReminderCfg) => Promise<void> }) {
+/** The reminder settings form. `inline` = embedded in the Pengaturan page (no title bar, no Batal, stays open). */
+export function ReminderForm({ cfg, onClose, onSave, inline }: { cfg: ReminderCfg; onClose?: () => void; onSave: (c: ReminderCfg) => Promise<void>; inline?: boolean }) {
   const toast = useToast()
   const [d, setD] = useState<ReminderCfg>(cfg)
   const [n, setN] = useState(2)
@@ -90,7 +91,7 @@ function Form({ cfg, onClose, onSave }: { cfg: ReminderCfg; onClose: () => void;
         title: "Pengingat disimpan",
         desc: d.offsets.length ? `${d.offsets.map(offsetLabel).join(", ")} sebelum deadline.` : "Tidak ada pengingat sebelum deadline.",
       })
-      onClose()
+      onClose?.()
     } catch {
       toast({ tone: "info", title: "Gagal menyimpan pengingat" })
     } finally {
@@ -100,21 +101,23 @@ function Form({ cfg, onClose, onSave }: { cfg: ReminderCfg; onClose: () => void;
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-line p-5">
-        <span className="grid size-10 place-items-center rounded-lg bg-brand-soft text-brand dark:text-glow">
-          <BellRing className="size-5" />
-        </span>
-        <div className="flex-1">
-          <h2 id="rem-title" className="text-lg font-bold tracking-tight text-strong">
-            Atur pengingat
-          </h2>
-          <p className="text-xs text-subtle">Berlaku untuk semua tugas yang pengingatnya aktif.</p>
+      {!inline && (
+        <div className="flex items-center gap-3 border-b border-line p-5">
+          <span className="grid size-10 place-items-center rounded-lg bg-brand-soft text-brand dark:text-glow">
+            <BellRing className="size-5" />
+          </span>
+          <div className="flex-1">
+            <h2 id="rem-title" className="text-lg font-bold tracking-tight text-strong">
+              Atur pengingat
+            </h2>
+            <p className="text-xs text-subtle">Berlaku untuk semua tugas yang pengingatnya aktif.</p>
+          </div>
+          <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} aria-label="Tutup" className="grid size-9 place-items-center rounded-pill border border-line text-strong hover:bg-muted">
+            <X className="size-4" />
+          </motion.button>
         </div>
-        <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} aria-label="Tutup" className="grid size-9 place-items-center rounded-pill border border-line text-strong hover:bg-muted">
-          <X className="size-4" />
-        </motion.button>
-      </div>
-      <div className="flex-1 space-y-5 overflow-y-auto p-5">
+      )}
+      <div className={inline ? "space-y-5" : "flex-1 space-y-5 overflow-y-auto p-5"}>
         <section>
           <h3 className="mb-2 text-xs font-bold tracking-wide text-subtle uppercase">Otomatis sebelum deadline</h3>
           <div className="space-y-1.5">
@@ -210,16 +213,19 @@ function Form({ cfg, onClose, onSave }: { cfg: ReminderCfg; onClose: () => void;
           ))}
         </section>
       </div>
-      <div className="flex gap-2 border-t border-line p-4">
-        <button type="button" onClick={onClose} className="h-11 rounded-pill border border-line px-5 text-sm font-semibold text-strong hover:bg-muted">
-          Batal
-        </button>
+      <div className={inline ? "mt-5 flex justify-end" : "flex gap-2 border-t border-line p-4"}>
+        {!inline && (
+          <button type="button" onClick={onClose} className="h-11 rounded-pill border border-line px-5 text-sm font-semibold text-strong hover:bg-muted">
+            Batal
+          </button>
+        )}
         <motion.button
           whileTap={{ scale: 0.96 }}
           disabled={busy}
           onClick={() => void save()}
           className={cn(
-            "flex h-11 flex-1 items-center justify-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(37,99,235,0.9)] disabled:opacity-60"
+            inline ? "px-6" : "flex-1",
+            "flex h-11 items-center justify-center gap-2 rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(37,99,235,0.9)] disabled:opacity-60"
           )}
         >
           <Check className="size-4" /> Simpan pengingat

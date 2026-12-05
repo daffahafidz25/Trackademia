@@ -42,15 +42,22 @@ function tone(ac: AudioContext, freq: number, at: number, dur: number, peak: num
 }
 
 /** Short two-note "ding" for an incoming notification; `urgent` (overdue) uses a lower, double pattern. */
-export function playNotifSound(urgent = false) {
+export function playNotifSound(urgent = false, volume = 1) {
   const ac = audio()
-  if (!ac || ac.state !== "running") return
+  if (!ac || volume <= 0) return
+  // a test from Pengaturan is itself a click, so a suspended context may be resumed right here
+  if (ac.state !== "running") {
+    // never queue sounds for later (they'd all burst out on the first click)
+    if (!navigator.userActivation?.isActive) return
+    void ac.resume()
+  }
+  const v = Math.min(1, volume)
   if (urgent) {
-    tone(ac, 660, 0, 0.22, 0.16, "triangle")
-    tone(ac, 660, 0.26, 0.22, 0.16, "triangle")
-    tone(ac, 523, 0.52, 0.4, 0.14, "triangle")
+    tone(ac, 660, 0, 0.22, 0.16 * v, "triangle")
+    tone(ac, 660, 0.26, 0.22, 0.16 * v, "triangle")
+    tone(ac, 523, 0.52, 0.4, 0.14 * v, "triangle")
   } else {
-    tone(ac, 988, 0, 0.35, 0.14)
-    tone(ac, 1319, 0.12, 0.5, 0.12)
+    tone(ac, 988, 0, 0.35, 0.14 * v)
+    tone(ac, 1319, 0.12, 0.5, 0.12 * v)
   }
 }

@@ -10,6 +10,22 @@ import { demoNotifs, type Notif, type NotifKind } from "@/features/tasks/data"
 import { useReminders } from "@/features/tasks/use-tasks"
 
 const SOUND_KEY = "trackademia-notif-sound"
+const PREFS_KEY = "trackademia-notif-prefs"
+
+/** volume 0–1 and "jam tenang" (no sound between two times, e.g. 22:00–06:00; may wrap past midnight) */
+export type NotifPrefs = { volume: number; quiet: boolean; quietFrom: string; quietTo: string }
+const DEFAULT_PREFS: NotifPrefs = { volume: 0.8, quiet: false, quietFrom: "22:00", quietTo: "06:00" }
+const toMin = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number)
+  return (h || 0) * 60 + (m || 0)
+}
+export function inQuietHours(p: NotifPrefs, at = new Date()) {
+  if (!p.quiet) return false
+  const now = at.getHours() * 60 + at.getMinutes()
+  const a = toMin(p.quietFrom)
+  const b = toMin(p.quietTo)
+  return a === b ? false : a < b ? now >= a && now < b : now >= a || now < b
+}
 const POLL_MS = 60_000
 /** fired on window when new notifications arrive (the bell listens to wiggle) */
 export const NOTIF_EVENT = "trackademia:notif-new"
@@ -39,6 +55,10 @@ type Ctx = {
   loaded: boolean
   sound: boolean
   setSound: (v: boolean) => void
+  prefs: NotifPrefs
+  setPrefs: (p: Partial<NotifPrefs>) => void
+  /** play the notification sound once at the current volume */
+  testSound: (urgent?: boolean) => void
   readOne: (n: Notif) => void
   readAll: () => void
   remove: (n: Notif) => void
@@ -61,11 +81,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { cfg } = useReminders()
   const toast = useToast()
   const [sound, setSoundState] = useState(true)
+  const [prefs, setPrefsState] = useState<NotifPrefs>(DEFAULT_PREFS)
   const seen = useRef<Set<number> | null>(null)
   const soundRef = useRef(sound)
+  const prefsRef = useRef(prefs)
   const cfgRef = useRef(cfg)
   useEffect(() => {
     soundRef.current = sound
+    prefsRef.current = prefs
     cfgRef.current = cfg
   })
 
@@ -74,6 +97,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => {
       try {
         setSoundState(localStorage.getItem(SOUND_KEY) !== "off")
+        setPrefsState({ ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") as Partial<NotifPrefs> | null) })
       } catch {}
     }, 0)
     return () => clearTimeout(t)
@@ -84,7 +108,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(SOUND_KEY, v ? "on" : "off")
     } catch {}
-    if (v) playNotifSound()
+    if (v) playNotifSound(false, prefsRef.current.volume)
+  }, [])
+
+  const setPrefs = useCallback((p: Partial<NotifPrefs>) => {
+    setPrefsState((cur) => {
+      const next = { ...cur, ...p }
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next))
+      } catch {}
+      return next
+    })
   }, [])
 
   const reload = useCallback(() => {
@@ -116,7 +150,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     window.dispatchEvent(new CustomEvent(NOTIF_EVENT, { detail: fresh.length }))
     // the timer already rings its own alarm
     const audible = fresh.filter((n) => n.kind !== "timer")
-    if (soundRef.current && audible.length) playNotifSound(audible.some((n) => n.kind === "late"))
+    if (soundRef.current && audible.length && !inQuietHours(prefsRef.current))
+      playNotifSound(
+        audible.some((n) => n.kind === "late"),
+        prefsRef.current.volume
+      )
     // reminders come from the server while the user may be elsewhere — surface them
     const remote = fresh.filter((n) => n.kind === "reminder" || n.kind === "late")
     if (remote.length) {
@@ -135,6 +173,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       loaded,
       sound,
       setSound,
+      prefs,
+      setPrefs,
+      testSound: (urgent = false) => playNotifSound(urgent, prefs.volume),
       readOne: (n) => {
         if (n.read) return
         mutate(
@@ -154,7 +195,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         ),
       reload,
     }),
-    [list, loaded, mutate, reload, setSound, sound]
+    [list, loaded, mutate, prefs, reload, setPrefs, setSound, sound]
   )
 
   return <NotifCtx.Provider value={value}>{children}</NotifCtx.Provider>

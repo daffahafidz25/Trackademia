@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { isFocusPhase, labelOf, useFocusTimer } from "./timer"
+import { doneCopy, isFocusPhase, labelOf, useFocusTimer } from "./timer"
 import { ModePills, PhaseSwitch, TimerRing, btnGhost, btnPrimary, fmtClock } from "./timer-ui"
 
 const SIZES = { compact: [300, 150], normal: [320, 380], large: [420, 560] } as const
@@ -36,20 +36,19 @@ function PipView({ win }: { win: Window }) {
 
   // session finished: big, clear call to action (the main tab also rings the alarm)
   if (t.done) {
-    const pf = t.done.mode === "pomo" && t.done.phase === "focus"
-    const pb = t.done.mode === "pomo" && t.done.phase === "break"
+    const copy = doneCopy(t.done, t.cfg)
     return (
       <main className="grid min-h-screen place-items-center bg-canvas p-4 text-center font-sans">
         <div>
-          <p className="text-3xl">{pf ? "🎉" : pb ? "⏰" : "✅"}</p>
-          <h1 className="mt-2 text-lg font-bold text-strong">{pf ? "Sesi fokus selesai!" : pb ? "Istirahat selesai!" : "Waktu habis!"}</h1>
-          <p className="mt-1 text-xs text-body">{pf ? `Istirahat ${t.cfg.break} menit dulu.` : pb ? `Siap fokus ${t.cfg.focus} menit lagi?` : `${t.done.min} menit selesai.`}</p>
+          <p className="text-3xl">{copy.emoji}</p>
+          <h1 className="mt-2 text-lg font-bold text-strong">{copy.title}</h1>
+          <p className="mt-1 text-xs text-body">{copy.desc}</p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={() => t.closeDone(false)} className="h-10 rounded-pill border border-line px-4 text-sm font-semibold text-strong">
               Nanti
             </button>
             <button onClick={() => t.closeDone(true)} className={cn(btnPrimary, "h-10 px-5 text-sm")}>
-              {pf ? "Mulai istirahat" : pb ? "Fokus lagi" : "Ulangi"}
+              {copy.cta}
             </button>
           </div>
         </div>

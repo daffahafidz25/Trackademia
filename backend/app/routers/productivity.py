@@ -37,6 +37,14 @@ def list_focus(db: DB, user: CurrentUser):
         FocusSession.user_id == user.id).order_by(FocusSession.ended_at))]
 
 
+@router.delete("/focus/sessions", status_code=204)
+def clear_focus(db: DB, user: CurrentUser):
+    """Pengaturan → Akun & data: hapus seluruh riwayat sesi fokus milik user ini."""
+    db.query(FocusSession).filter_by(user_id=user.id).delete()
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.post("/focus/sessions", status_code=201)
 def record_focus(body: FocusIn, db: DB, user: CurrentUser):
     key = str(body.session_key)

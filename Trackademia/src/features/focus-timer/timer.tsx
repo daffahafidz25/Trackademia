@@ -40,7 +40,27 @@ export const minutesOf = (mode: Mode, phase: Phase, cfg: TimerCfg) => (mode === 
 export const labelOf = (mode: Mode, phase: Phase) => (mode === "pomo" ? (phase === "focus" ? "Fokus" : "Istirahat") : mode === "long" ? "Istirahat panjang" : "Fokus kustom")
 export const isFocusPhase = (mode: Mode, phase: Phase) => mode === "custom" || (mode === "pomo" && phase === "focus")
 
-export type Done = { mode: Mode; phase: Phase; min: number }
+export type Done = { mode: Mode; phase: Phase; min: number; next: { mode: Mode; phase: Phase } }
+
+/** Pengaturan → Focus Timer: Pomodoro cycle length (0 = never switch to a long break), auto-start, alarm volume */
+export type TimerPrefs = { cycles: number; autoStart: boolean; alarmVolume: number }
+export const DEFAULT_PREFS: TimerPrefs = { cycles: 4, autoStart: false, alarmVolume: 0.7 }
+const PREFS_KEY = "trackademia-focus-prefs"
+
+/** Shared copy for the "session finished" modal and the PiP window */
+export function doneCopy(d: Done, cfg: TimerCfg) {
+  const toLong = d.next.mode === "long" && d.mode === "pomo"
+  if (d.mode === "pomo" && d.phase === "focus")
+    return {
+      emoji: "🎉",
+      title: "Sesi fokus selesai!",
+      desc: toLong ? `Kerja bagus! Waktunya istirahat panjang ${cfg.long} menit.` : `Kerja bagus! Ambil napas dulu — istirahat ${cfg.break} menit.`,
+      cta: toLong ? "Mulai istirahat panjang" : "Mulai istirahat",
+    }
+  if (d.next.mode === "pomo" && d.next.phase === "focus")
+    return { emoji: "⏰", title: d.mode === "long" ? "Istirahat panjang selesai!" : "Istirahat selesai!", desc: `Siap kembali fokus ${cfg.focus} menit?`, cta: "Fokus lagi" }
+  return { emoji: "✅", title: "Waktu habis!", desc: `Sesi ${labelOf(d.mode, d.phase).toLowerCase()} ${d.min} menit selesai.`, cta: "Ulangi" }
+}
 
 /** Document Picture-in-Picture (Chrome/Edge 116+): an always-on-top window that stays visible over other tabs/apps. */
 type DocPip = { requestWindow: (o: { width: number; height: number }) => Promise<Window>; window: Window | null }
@@ -110,6 +130,12 @@ type Ctx = {
   /** brown-noise background while a session runs (0 = off) — also what lets Chrome auto-open the PiP window */
   ambient: number
   setAmbient: (v: number) => void
+  prefs: TimerPrefs
+  setPrefs: (p: Partial<TimerPrefs>) => void
+  /** play the end-of-session chime once at the current volume */
+  testAlarm: () => void
+  /** delete every recorded focus session (server + this browser) */
+  clearLog: () => Promise<void>
   linked: Linked
   log: FocusLog[]
   start: () => void
@@ -143,38 +169,44 @@ const write = (k: string, v: unknown) => {
 }
 
 /* ───────────── alarm (WebAudio, no asset) ───────────── */
-function useAlarm() {
+function useAlarm(volume: React.RefObject<number>) {
   const ctx = useRef<AudioContext | null>(null)
   const loop = useRef<ReturnType<typeof setInterval> | null>(null)
   const stop = useCallback(() => {
     if (loop.current) clearInterval(loop.current)
     loop.current = null
   }, [])
-  const start = useCallback(() => {
-    stop()
-    try {
-      ctx.current ??= new AudioContext()
-      const ac = ctx.current
-      const chime = () => {
-        ;[0, 0.18, 0.36].forEach((d, i) => {
-          const o = ac.createOscillator()
-          const g = ac.createGain()
-          o.type = "sine"
-          o.frequency.value = [880, 1175, 1568][i]
-          const t = ac.currentTime + d
-          g.gain.setValueAtTime(0.0001, t)
-          g.gain.exponentialRampToValueAtTime(0.22, t + 0.02)
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45)
-          o.connect(g).connect(ac.destination)
-          o.start(t)
-          o.stop(t + 0.5)
-        })
-      }
-      chime()
-      let n = 0
-      loop.current = setInterval(() => (++n >= 6 ? stop() : chime()), 1800)
-    } catch {}
-  }, [stop])
+  const start = useCallback(
+    (repeat = true) => {
+      stop()
+      if (volume.current <= 0) return
+      try {
+        ctx.current ??= new AudioContext()
+        const ac = ctx.current
+        void ac.resume().catch(() => {})
+        const chime = () => {
+          ;[0, 0.18, 0.36].forEach((d, i) => {
+            const o = ac.createOscillator()
+            const g = ac.createGain()
+            o.type = "sine"
+            o.frequency.value = [880, 1175, 1568][i]
+            const t = ac.currentTime + d
+            g.gain.setValueAtTime(0.0001, t)
+            g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.3 * volume.current), t + 0.02)
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45)
+            o.connect(g).connect(ac.destination)
+            o.start(t)
+            o.stop(t + 0.5)
+          })
+        }
+        chime()
+        if (!repeat) return
+        let n = 0
+        loop.current = setInterval(() => (++n >= 6 ? stop() : chime()), 1800)
+      } catch {}
+    },
+    [stop, volume]
+  )
   useEffect(() => stop, [stop])
   return { start, stop }
 }
@@ -205,8 +237,16 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const [pipSupported, setPipSupported] = useState(false)
   const [autoPip, setAutoPipState] = useState(true)
   const [ambient, setAmbientState] = useState(0)
+  const [prefs, setPrefsState] = useState<TimerPrefs>(DEFAULT_PREFS)
+  const alarmVolume = useRef(DEFAULT_PREFS.alarmVolume)
+  const pomoCount = useRef(0)
+  /** the current long break was started by the Pomodoro cycle → return to Pomodoro afterwards */
+  const longFromCycle = useRef(false)
   const toast = useToast()
-  const alarm = useAlarm()
+  const alarm = useAlarm(alarmVolume)
+  useEffect(() => {
+    alarmVolume.current = prefs.alarmVolume
+  }, [prefs.alarmVolume])
   const [hydratedScope, setHydratedScope] = useState<string | null>(null)
   const hydrated = !!storageScope && hydratedScope === storageScope
   const running = endAt !== null
@@ -221,6 +261,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       setPipSupported(!!docPip())
       setAutoPipState(read<boolean>(PIP_KEY) ?? true)
       setAmbientState(read<number>(AMBIENT_KEY) ?? 0)
+      setPrefsState({ ...DEFAULT_PREFS, ...read<Partial<TimerPrefs>>(PREFS_KEY) })
       setCfgState(merged)
 
       const s = read<{
@@ -268,29 +309,70 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     try {
       for (const row of read<FocusLog[]>(pendingKey) ?? []) {
         try {
-          const saved = await api<FocusLog>("/api/focus/sessions", { method: "POST", json: { sessionKey: row.id, taskId: row.taskId, endedAt: new Date(row.at).toISOString(), durationSeconds: Math.round(row.min*60) } })
-          write(pendingKey, (read<FocusLog[]>(pendingKey) ?? []).filter(x=>x.id!==row.id))
-          setLog(l => [...l.filter(x => x.id !== saved.id), saved].sort((a,b)=>a.at-b.at))
+          const saved = await api<FocusLog>("/api/focus/sessions", {
+            method: "POST",
+            json: { sessionKey: row.id, taskId: row.taskId, endedAt: new Date(row.at).toISOString(), durationSeconds: Math.round(row.min * 60) },
+          })
+          write(
+            pendingKey,
+            (read<FocusLog[]>(pendingKey) ?? []).filter((x) => x.id !== row.id)
+          )
+          setLog((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.at - b.at))
         } catch {
           toast({ tone: "info", title: "Sesi fokus belum tersinkron", desc: "Sesi tersimpan sementara di browser. Akan dicoba lagi." })
           break
         }
       }
-    } finally { flushing.current = false }
+    } finally {
+      flushing.current = false
+    }
   }, [online, storageScope, pendingKey, toast])
 
   useEffect(() => {
     if (!storageScope) return
     let cancelled = false
     if (!online) {
-      Promise.resolve().then(() => { if (!cancelled) setLog(read<FocusLog[]>(logKey) ?? []) })
-      return () => { cancelled = true }
+      Promise.resolve().then(() => {
+        if (!cancelled) setLog(read<FocusLog[]>(logKey) ?? [])
+      })
+      return () => {
+        cancelled = true
+      }
     }
-    const reload = () => api<FocusLog[]>("/api/focus/sessions").then(rows => { if (!cancelled) setLog(rows) }).catch(() => {})
+    const reload = () =>
+      api<FocusLog[]>("/api/focus/sessions")
+        .then((rows) => {
+          if (!cancelled) setLog(rows)
+        })
+        .catch(() => {})
     void flushPending().then(reload)
-    const timer = setInterval(() => { void flushPending().then(reload) }, 60000)
-    return () => { cancelled = true; clearInterval(timer) }
+    const timer = setInterval(() => {
+      void flushPending().then(reload)
+    }, 60000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [online, storageScope, logKey, flushPending])
+
+  /** finish screen → next session (or the same one again, not running) */
+  const startNext = useCallback(
+    (d: Done, run: boolean) => {
+      const n = run ? d.next : { mode: d.mode, phase: d.phase }
+      if (run) {
+        if (n.mode === "long" && d.mode === "pomo") longFromCycle.current = true
+        if (d.mode === "long" && n.mode === "pomo") longFromCycle.current = false
+      }
+      setModeState(n.mode)
+      setPhase(n.phase)
+      const s = minutesOf(n.mode, n.phase, cfg) * 60
+      setTotal(s)
+      setLeft(s)
+      sessionKey.current = run ? crypto.randomUUID() : null
+      setEndAt(run ? Date.now() + s * 1000 : null)
+    },
+    [cfg]
+  )
 
   const finish = useCallback(() => {
     if (endAt === null || finished.current === endAt || !hydrated || !storageScope) return
@@ -298,17 +380,34 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     const min = Math.round(total / 60)
     setEndAt(null)
     setLeft(0)
-    setDone({ mode, phase, min })
-    alarm.start()
+    if (mode === "pomo" && phase === "focus") pomoCount.current += 1
+    const next: Done["next"] =
+      mode === "pomo" && phase === "focus"
+        ? prefs.cycles > 0 && pomoCount.current % prefs.cycles === 0
+          ? { mode: "long", phase: "focus" }
+          : { mode: "pomo", phase: "break" }
+        : mode === "pomo" || (mode === "long" && longFromCycle.current)
+          ? { mode: "pomo", phase: "focus" }
+          : { mode, phase }
+    const d: Done = { mode, phase, min, next }
+    if (prefs.autoStart) {
+      alarm.start(false)
+      // let the clock settle at 00:00 for a beat, then roll straight into the next session
+      setTimeout(() => startNext(d, true), 1200)
+      toast({ tone: "info", title: doneCopy(d, cfg).title, desc: `${labelOf(next.mode, next.phase)} dimulai otomatis.` })
+    } else {
+      setDone(d)
+      alarm.start()
+    }
     const msg = `Sesi ${labelOf(mode, phase).toLowerCase()} ${min} menit selesai${linked && isFocusPhase(mode, phase) ? ` — ${linked.title}` : ""}.`
     if (isFocusPhase(mode, phase)) {
       const row = { id: sessionKey.current ?? crypto.randomUUID(), at: endAt, min, task: linked?.title ?? null, taskId: linked?.id ?? null, course: linked?.course ?? null }
       if (online) {
-        write(pendingKey, [...(read<FocusLog[]>(pendingKey) ?? []).filter(x => x.id !== row.id), row])
+        write(pendingKey, [...(read<FocusLog[]>(pendingKey) ?? []).filter((x) => x.id !== row.id), row])
         void flushPending()
       } else {
-        setLog(l => {
-          const next = [...l.filter(x => x.id !== row.id), row].slice(-200)
+        setLog((l) => {
+          const next = [...l.filter((x) => x.id !== row.id), row].slice(-200)
           write(logKey, next)
           return next
         })
@@ -329,7 +428,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       })
         .then(reloadNotifs)
         .catch(() => {})
-  }, [alarm, endAt, linked, mode, online, phase, reloadNotifs, hydrated, storageScope, pendingKey, logKey, flushPending, total])
+  }, [alarm, cfg, endAt, linked, mode, online, phase, prefs.autoStart, prefs.cycles, reloadNotifs, startNext, hydrated, storageScope, pendingKey, logKey, flushPending, toast, total])
 
   // tick against an end timestamp, so background-tab throttling can't drift the clock
   useEffect(() => {
@@ -445,16 +544,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       alarm.stop()
       const d = done
       setDone(null)
-      if (!d) return
-      const p: Phase = next && d.mode === "pomo" ? (d.phase === "focus" ? "break" : "focus") : d.phase
-      setPhase(p)
-      const s = minutesOf(d.mode, p, cfg) * 60
-      setTotal(s)
-      setLeft(s)
-      sessionKey.current = next ? crypto.randomUUID() : null
-      setEndAt(next ? Date.now() + s * 1000 : null)
+      if (d) startNext(d, next)
     },
-    [alarm, cfg, done]
+    [alarm, done, startNext]
   )
 
   const value = useMemo<Ctx>(() => {
@@ -506,6 +598,20 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         setAutoPipState(v)
         write(PIP_KEY, v)
       },
+      prefs,
+      setPrefs: (p) =>
+        setPrefsState((cur) => {
+          const next = { ...cur, ...p }
+          write(PREFS_KEY, next)
+          return next
+        }),
+      testAlarm: () => alarm.start(false),
+      clearLog: async () => {
+        if (online) await api("/api/focus/sessions", { method: "DELETE" })
+        write(logKey, [])
+        write(pendingKey, [])
+        setLog([])
+      },
       ambient,
       setAmbient: (v) => {
         setAmbientState(v)
@@ -524,6 +630,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         load(mode, p, cfg)
       },
       setMode: (m) => {
+        longFromCycle.current = false
         setModeState(m)
         setPhase("focus")
         load(m, "focus", cfg)
@@ -535,9 +642,40 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         write(CFG_KEY, next)
         if (!active) load(mode, phase, next)
       },
-      link: (task) => { if (!active) setLinked(task) },
+      link: (task) => {
+        if (!active) setLinked(task)
+      },
     }
-  }, [active, ambient, autoPip, cfg, closeDone, closePip, done, endAt, hidden, left, linked, load, log, mode, hydrated, storageScope, openPip, panel, phase, pip, pipSupported, running, total])
+  }, [
+    active,
+    alarm,
+    ambient,
+    autoPip,
+    prefs,
+    cfg,
+    online,
+    logKey,
+    pendingKey,
+    closeDone,
+    closePip,
+    done,
+    endAt,
+    hidden,
+    left,
+    linked,
+    load,
+    log,
+    mode,
+    hydrated,
+    storageScope,
+    openPip,
+    panel,
+    phase,
+    pip,
+    pipSupported,
+    running,
+    total,
+  ])
 
   return (
     <TimerCtx.Provider value={value}>
@@ -548,19 +686,16 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
 }
 
 /* ───────────── completion modal ───────────── */
-function DoneModal({ done, cfg, onClose }: { done: { mode: Mode; phase: Phase; min: number } | null; cfg: TimerCfg; onClose: (next: boolean) => void }) {
+function DoneModal({ done, cfg, onClose }: { done: Done | null; cfg: TimerCfg; onClose: (next: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(!!done, ref, () => onClose(false))
   if (typeof document === "undefined") return null
   const pf = done?.mode === "pomo" && done.phase === "focus"
   const pb = done?.mode === "pomo" && done.phase === "break"
-  const title = pf ? "Sesi fokus selesai!" : pb ? "Istirahat selesai!" : "Waktu habis!"
-  const desc = pf
-    ? `Kerja bagus! Ambil napas dulu — istirahat ${cfg.break} menit.`
-    : pb
-      ? `Siap kembali fokus ${cfg.focus} menit?`
-      : `Sesi ${done ? labelOf(done.mode, done.phase).toLowerCase() : ""} ${done?.min ?? 0} menit selesai.`
-  const cta = pf ? "Mulai istirahat" : pb ? "Fokus lagi" : "Ulangi"
+  const copy = done ? doneCopy(done, cfg) : null
+  const title = copy?.title ?? ""
+  const desc = copy?.desc ?? ""
+  const cta = copy?.cta ?? ""
   const Icon = pf ? PartyPopper : pb ? TimerIcon : Coffee
   return createPortal(
     <AnimatePresence>

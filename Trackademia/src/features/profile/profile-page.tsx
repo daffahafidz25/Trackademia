@@ -1,6 +1,6 @@
 "use client"
 
-import { CalendarSettings } from "@/features/calendar-sync/settings-card"
+import Link from "next/link"
 
 import { useEffect, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
@@ -40,7 +40,15 @@ export function ProfilePage() {
     <>
       <Topbar crumbs={["Akun", "Profil"]} search="Cari…" />
       {loaded ? <ProfileForm key={user.username} /> : <div className="mx-auto h-96 max-w-4xl animate-pulse rounded-xl bg-muted/50" aria-hidden />}
-      {loaded && user.profileDone && <CalendarSettings />}
+      {loaded && user.profileDone && (
+        <p className="mx-auto mt-6 max-w-4xl text-center text-xs text-subtle">
+          Koneksi Google Drive & Calendar sekarang ada di{" "}
+          <Link href="/pengaturan#google" className="font-semibold text-brand hover:underline dark:text-glow">
+            Pengaturan → Integrasi Google
+          </Link>
+          .
+        </p>
+      )}
     </>
   )
 }

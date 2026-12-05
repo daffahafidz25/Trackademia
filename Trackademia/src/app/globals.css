@@ -269,6 +269,18 @@
   }
 }
 
+/* Pengaturan → "Kurangi animasi" (data-motion on <html>, set before paint by theme-script) */
+html[data-motion="reduce"] {
+  scroll-behavior: auto;
+}
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
 /* My File — real DOCX preview (docx-preview) fitted to the side panel */
 .docx-host .docx-wrapper {
   background: transparent;

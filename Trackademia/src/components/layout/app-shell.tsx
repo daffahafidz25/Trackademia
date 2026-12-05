@@ -32,7 +32,7 @@ import { BackendProvider } from "@/components/shared/backend"
 import { UserProvider, useUser } from "@/components/shared/user"
 import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
-import { SIDEBAR_KEY } from "@/lib/theme-script"
+import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
 
 export const COMMAND_EVENT = "trackademia:command"
 
@@ -103,21 +103,9 @@ function AppIntro() {
 /** Full / icon-only sidebar on desktop. The state lives on `<html data-sidebar>` (set before paint by theme-script),
  *  so all layout reacts through the `collapsed:` CSS variant; React only mirrors it for the toggle's label. */
 function useSidebarCollapse() {
-  const [collapsed, setCollapsed] = useState(false)
-  useEffect(() => {
-    const t = setTimeout(() => setCollapsed(document.documentElement.dataset.sidebar === "collapsed"), 0)
-    return () => clearTimeout(t)
-  }, [])
-  // reads/writes the DOM only, so it is stable and safe to use from the keyboard listener
-  const toggle = useCallback(() => {
-    const next = document.documentElement.dataset.sidebar !== "collapsed"
-    if (next) document.documentElement.dataset.sidebar = "collapsed"
-    else delete document.documentElement.dataset.sidebar
-    try {
-      localStorage.setItem(SIDEBAR_KEY, next ? "collapsed" : "expanded")
-    } catch {}
-    setCollapsed(next)
-  }, [])
+  // shared with Pengaturan → Tampilan through <html data-sidebar>
+  const collapsed = useSidebarCollapsed()
+  const toggle = useCallback(() => setSidebarCollapsed(document.documentElement.dataset.sidebar !== "collapsed"), [])
   // Ctrl/⌘ + B, like most editors
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -227,7 +215,12 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
       </motion.div>
 
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3 lg:mt-3 lg:collapsed:mt-auto">
-        <button onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings })} title="Pengaturan" className="flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold text-body hover:bg-brand-soft hover:text-strong lg:justify-start lg:collapsed:justify-center">
+        <button
+          onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings, href: "/pengaturan" })}
+          title="Pengaturan"
+          aria-current={active === "settings" ? "page" : undefined}
+          className={cn("flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors lg:justify-start lg:collapsed:justify-center", active === "settings" ? "bg-brand-soft text-brand dark:text-glow" : "text-body hover:bg-brand-soft hover:text-strong")}
+        >
           <Settings className="size-[18px]" />
           <span className="hidden lg:block lg:collapsed:hidden">Pengaturan</span>
         </button>
@@ -322,6 +315,9 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
             <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body sm:block">Ctrl K</kbd>
           </motion.button>
           <NotificationBell />
+          <Link href="/pengaturan" aria-label="Pengaturan" className="grid size-10 place-items-center rounded-pill border border-line text-strong transition-transform hover:bg-brand-soft active:scale-90 md:hidden">
+            <Settings className="size-[18px]" />
+          </Link>
           <ThemeToggle />
         </div>
       </div>
@@ -335,7 +331,7 @@ function ShellInner({ children }: { children: ReactNode }) {
   const { ready } = useIntro()
   const router = useRouter()
   const pathname = usePathname()
-  const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? ""
+  const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? (pathname.startsWith("/pengaturan") ? "settings" : "")
   // shell persists across routes, so reset scroll ourselves when the page changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" })
