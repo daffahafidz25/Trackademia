@@ -165,8 +165,11 @@ class GoogleClient:
 
     def request(self, method: str, url: str, **kw) -> httpx.Response:
         for attempt in (1, 2):
-            headers = {**kw.pop("headers", {}), "Authorization": f"Bearer {self._token()}"}
-            res = self.http.request(method, url, headers=headers, **kw)
+            try:
+                headers = {**kw.pop("headers", {}), "Authorization": f"Bearer {self._token()}"}
+                res = self.http.request(method, url, headers=headers, **kw)
+            except httpx.RequestError as e:
+                raise GoogleError("Tidak bisa terhubung ke Google. Coba lagi.", 502) from e
             if res.status_code == 401 and attempt == 1:
                 self.acct.expires_at = datetime.now(UTC) - timedelta(seconds=1)  # force refresh, retry once
                 kw["headers"] = {k: v for k, v in headers.items() if k != "Authorization"}

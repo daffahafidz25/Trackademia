@@ -5,6 +5,7 @@ import { createPortal } from "react-dom"
 import { AnimatePresence, motion } from "motion/react"
 import { Coffee, PartyPopper, Timer as TimerIcon, X } from "lucide-react"
 import { useBackend } from "@/components/shared/backend"
+import { useUser } from "@/components/shared/user"
 import { useToast } from "@/components/shared/toast"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { api } from "@/lib/api"
@@ -19,8 +20,8 @@ export type TimerCfg = {
   long: number
   custom: number
 }
-export type FocusLog = { at: number; min: number; task: string | null }
-type Linked = { id: string; title: string } | null
+export type FocusLog = { id?: string; at: number; min: number; task: string | null; taskId?: string | null; course?: string | null }
+type Linked = { id: string; title: string; course?: string } | null
 
 const CFG_KEY = "trackademia-focus-cfg"
 const STATE_KEY = "trackademia-focus-state"
@@ -181,6 +182,11 @@ function useAlarm() {
 /* ───────────── provider (mounted once in AppShell) ───────────── */
 export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const online = useBackend()
+  const { user, loaded } = useUser()
+  const storageScope = loaded && online !== null ? (online ? user.username : "offline-demo") : null
+  const stateKey = `${STATE_KEY}:${storageScope}`
+  const logKey = `${LOG_KEY}:${storageScope}`
+  const pendingKey = `${LOG_KEY}:pending:${storageScope}`
   const { reload: reloadNotifs } = useNotifs()
   const [cfg, setCfgState] = useState<TimerCfg>(DEFAULT_CFG)
   const [mode, setModeState] = useState<Mode>("pomo")
@@ -190,6 +196,8 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const [endAt, setEndAt] = useState<number | null>(null)
   const [linked, setLinked] = useState<Linked>(null)
   const [log, setLog] = useState<FocusLog[]>([])
+  const sessionKey = useRef<string | null>(null)
+  const finished = useRef<number | null>(null)
   const [done, setDone] = useState<Done | null>(null)
   const [panel, setPanel] = useState(false)
   const [hidden, setHidden] = useState(false)
@@ -199,12 +207,14 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const [ambient, setAmbientState] = useState(0)
   const toast = useToast()
   const alarm = useAlarm()
-  const [hydrated, setHydrated] = useState(false)
+  const [hydratedScope, setHydratedScope] = useState<string | null>(null)
+  const hydrated = !!storageScope && hydratedScope === storageScope
   const running = endAt !== null
-  const active = running || left < total
+  const active = running || (left > 0 && left < total)
 
   // hydrate from localStorage (after mount — never during render)
   useEffect(() => {
+    if (!storageScope) return
     const t = setTimeout(() => {
       const c = read<Partial<TimerCfg>>(CFG_KEY)
       const merged = { ...DEFAULT_CFG, ...c }
@@ -212,7 +222,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       setAutoPipState(read<boolean>(PIP_KEY) ?? true)
       setAmbientState(read<number>(AMBIENT_KEY) ?? 0)
       setCfgState(merged)
-      setLog((read<FocusLog[]>(LOG_KEY) ?? []).slice(-200))
+
       const s = read<{
         mode: Mode
         phase: Phase
@@ -220,31 +230,71 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         left: number
         endAt: number | null
         linked: Linked
-      }>(STATE_KEY)
+        sessionKey?: string
+      }>(stateKey)
       if (s) {
         setModeState(s.mode)
         setPhase(s.phase)
         setTotal(s.total)
         setLinked(s.linked)
-        if (s.endAt && s.endAt > Date.now()) {
+        sessionKey.current = s.sessionKey ?? null
+        if (s.endAt) {
           setEndAt(s.endAt)
-          setLeft(Math.ceil((s.endAt - Date.now()) / 1000))
+          setLeft(Math.max(0, Math.ceil((s.endAt - Date.now()) / 1000)))
         } else setLeft(s.endAt ? s.total : s.left)
       } else {
+        sessionKey.current = null
+        setLinked(null)
+        setEndAt(null)
+        setModeState("pomo")
+        setPhase("focus")
         setTotal(merged.focus * 60)
         setLeft(merged.focus * 60)
       }
-      setHydrated(true)
+      setHydratedScope(storageScope)
     }, 0)
     return () => clearTimeout(t)
-  }, [])
+  }, [storageScope, stateKey])
 
   // persist only after hydrating, or the defaults of the first render would overwrite the saved session
   useEffect(() => {
-    if (hydrated) write(STATE_KEY, { mode, phase, total, left, endAt, linked })
-  }, [hydrated, mode, phase, total, left, endAt, linked])
+    if (hydrated && storageScope) write(stateKey, { mode, phase, total, left, endAt, linked, sessionKey: sessionKey.current })
+  }, [hydrated, storageScope, stateKey, mode, phase, total, left, endAt, linked])
+
+  const flushing = useRef(false)
+  const flushPending = useCallback(async () => {
+    if (!online || !storageScope || flushing.current) return
+    flushing.current = true
+    try {
+      for (const row of read<FocusLog[]>(pendingKey) ?? []) {
+        try {
+          const saved = await api<FocusLog>("/api/focus/sessions", { method: "POST", json: { sessionKey: row.id, taskId: row.taskId, endedAt: new Date(row.at).toISOString(), durationSeconds: Math.round(row.min*60) } })
+          write(pendingKey, (read<FocusLog[]>(pendingKey) ?? []).filter(x=>x.id!==row.id))
+          setLog(l => [...l.filter(x => x.id !== saved.id), saved].sort((a,b)=>a.at-b.at))
+        } catch {
+          toast({ tone: "info", title: "Sesi fokus belum tersinkron", desc: "Sesi tersimpan sementara di browser. Akan dicoba lagi." })
+          break
+        }
+      }
+    } finally { flushing.current = false }
+  }, [online, storageScope, pendingKey, toast])
+
+  useEffect(() => {
+    if (!storageScope) return
+    let cancelled = false
+    if (!online) {
+      Promise.resolve().then(() => { if (!cancelled) setLog(read<FocusLog[]>(logKey) ?? []) })
+      return () => { cancelled = true }
+    }
+    const reload = () => api<FocusLog[]>("/api/focus/sessions").then(rows => { if (!cancelled) setLog(rows) }).catch(() => {})
+    void flushPending().then(reload)
+    const timer = setInterval(() => { void flushPending().then(reload) }, 60000)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [online, storageScope, logKey, flushPending])
 
   const finish = useCallback(() => {
+    if (endAt === null || finished.current === endAt || !hydrated || !storageScope) return
+    finished.current = endAt
     const min = Math.round(total / 60)
     setEndAt(null)
     setLeft(0)
@@ -252,11 +302,18 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     alarm.start()
     const msg = `Sesi ${labelOf(mode, phase).toLowerCase()} ${min} menit selesai${linked && isFocusPhase(mode, phase) ? ` — ${linked.title}` : ""}.`
     if (isFocusPhase(mode, phase)) {
-      setLog((l) => {
-        const next = [...l, { at: Date.now(), min, task: linked?.title ?? null }].slice(-200)
-        write(LOG_KEY, next)
-        return next
-      })
+      const row = { id: sessionKey.current ?? crypto.randomUUID(), at: endAt, min, task: linked?.title ?? null, taskId: linked?.id ?? null, course: linked?.course ?? null }
+      if (online) {
+        write(pendingKey, [...(read<FocusLog[]>(pendingKey) ?? []).filter(x => x.id !== row.id), row])
+        void flushPending()
+      } else {
+        setLog(l => {
+          const next = [...l.filter(x => x.id !== row.id), row].slice(-200)
+          write(logKey, next)
+          return next
+        })
+      }
+      sessionKey.current = null
     }
     try {
       if (Notification.permission === "granted")
@@ -272,7 +329,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       })
         .then(reloadNotifs)
         .catch(() => {})
-  }, [alarm, linked, mode, online, phase, reloadNotifs, total])
+  }, [alarm, endAt, linked, mode, online, phase, reloadNotifs, hydrated, storageScope, pendingKey, logKey, flushPending, total])
 
   // tick against an end timestamp, so background-tab throttling can't drift the clock
   useEffect(() => {
@@ -304,6 +361,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   }, [active, left, mode, phase, running])
 
   const load = useCallback((m: Mode, p: Phase, c: TimerCfg) => {
+    sessionKey.current = null
     const s = minutesOf(m, p, c) * 60
     setEndAt(null)
     setTotal(s)
@@ -393,6 +451,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       const s = minutesOf(d.mode, p, cfg) * 60
       setTotal(s)
       setLeft(s)
+      sessionKey.current = next ? crypto.randomUUID() : null
       setEndAt(next ? Date.now() + s * 1000 : null)
     },
     [alarm, cfg, done]
@@ -400,7 +459,8 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => {
     const start = () => {
-      if (running) return
+      if (running || !hydrated || !storageScope) return
+      sessionKey.current ??= crypto.randomUUID()
       const l = left > 0 ? left : total
       setLeft(l)
       setEndAt(Date.now() + l * 1000)
@@ -475,9 +535,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         write(CFG_KEY, next)
         if (!active) load(mode, phase, next)
       },
-      link: setLinked,
+      link: (task) => { if (!active) setLinked(task) },
     }
-  }, [active, ambient, autoPip, cfg, closeDone, closePip, done, endAt, hidden, left, linked, load, log, mode, openPip, panel, phase, pip, pipSupported, running, total])
+  }, [active, ambient, autoPip, cfg, closeDone, closePip, done, endAt, hidden, left, linked, load, log, mode, hydrated, storageScope, openPip, panel, phase, pip, pipSupported, running, total])
 
   return (
     <TimerCtx.Provider value={value}>

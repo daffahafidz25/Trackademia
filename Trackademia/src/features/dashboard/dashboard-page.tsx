@@ -1,5 +1,8 @@
 "use client"
 
+import { WrappedBanner } from "@/features/wrapped/wrapped-banner"
+import { FocusAnalytics } from "@/features/focus-timer/analytics"
+
 import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { AlarmClock, BellRing, CheckCheck, CheckCircle2, CircleAlert, Flame, ListChecks, Plus, Timer, Trash2 } from "lucide-react"
@@ -90,6 +93,8 @@ export function DashboardPage() {
         }
       />
 
+      <WrappedBanner />
+      <FocusAnalytics />
       {/* ─────────── Stats ─────────── */}
       <motion.section
         variants={staggerParent(0.08, ready ? 0.3 : 0)}

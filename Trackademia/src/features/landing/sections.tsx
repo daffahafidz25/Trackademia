@@ -291,7 +291,7 @@ const FAQS = [
   },
   {
     q: "Kapan Semester Wrapped tersedia?",
-    a: "Di akhir setiap semester. Kamu akan melihat banner “Lihat Semester Wrapped Kamu!” di dashboard, lalu bisa mengunduh kartu ringkasannya sebagai PNG.",
+    a: "Wrapped Ganjil tersedia 1 Desember–31 Januari dan Wrapped Genap tersedia 1 Juni–31 Juli, mengikuti WIB. Buka banner “Lihat Semester Wrapped Kamu!” di dashboard untuk memutar cerita dan mengunduh kartu ringkasan PNG.",
   },
 ]
 export function FAQ() {

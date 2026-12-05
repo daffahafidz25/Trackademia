@@ -86,6 +86,24 @@ export function GoogleProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [toast])
 
+  useEffect(() => {
+    if (!online || !status?.calendar.connected) return
+    let stopped = false, busy = false
+    const poll = async () => {
+      if (busy || stopped || document.visibilityState !== "visible") return
+      busy = true
+      try {
+        const result = await api<{updated:number; unlinked:number; taskUpdated:number}>("/api/google/calendar/pull", {method:"POST"})
+        if (!stopped && (result.updated || result.unlinked || result.taskUpdated)) window.dispatchEvent(new Event("trackademia:calendar-changed"))
+      } catch { /* retry at next interval; manual sync exposes errors */ }
+      finally { busy = false }
+    }
+    void poll()
+    const timer = setInterval(poll, 60000)
+    document.addEventListener("visibilitychange", poll)
+    return () => { stopped = true; clearInterval(timer); document.removeEventListener("visibilitychange", poll) }
+  }, [online, status?.calendar.connected])
+
   const value = useMemo<Ctx>(
     () => ({
       status: online ? status : null,
@@ -113,6 +131,7 @@ export function GoogleProvider({ children }: { children: ReactNode }) {
       },
       syncCalendar: async () => {
         const r = await api<CalendarSyncResult>("/api/google/calendar/sync", { method: "POST" })
+        window.dispatchEvent(new Event("trackademia:calendar-changed"))
         await refresh()
         return r
       },

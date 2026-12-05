@@ -134,3 +134,13 @@ Token disimpan **terenkripsi** (kunci diturunkan dari `SECRET_KEY`; ganti `SECRE
 - **Deploy:** front-end tetap di Vercel (Root Directory `Trackademia`). Backend perlu host Python terpisah
   (mis. Railway/Render/Fly) + PostgreSQL dan penyimpanan file persisten; set `CORS_ORIGINS` ke domain Vercel dan
   `NEXT_PUBLIC_API_URL` di Vercel ke URL backend.
+
+## Tambahan fitur produktivitas
+
+- `GET /api/focus/sessions` dan `POST /api/focus/sessions`: riwayat fokus dan pencatatan sesi selesai (UUID idempotent, task opsional).
+- `GET /api/wrapped/availability` mengembalikan semester aktif atau berikutnya, waktu buka dan tutup, serta waktu perubahan status berikutnya (WIB). Di luar masa tayang, `GET /api/wrapped` hanya mengembalikan status tersebut.
+- Wrapped Ganjil menghitung aktivitas 1 Agustus–31 Desember dan tayang 1 Desember–31 Januari tahun berikutnya. Wrapped Genap menghitung aktivitas 1 Februari–30 Juni dan tayang 1 Juni–31 Juli. Batas akhir `end` dan `closesAt` di API bersifat eksklusif. Laporan final dimulai pada 1 Januari atau 1 Juli.
+  Peringkat mata kuliah mengikuti deadline seluruh tugas berlabel matkul. Ketepatan waktu, rata-rata selisih terhadap deadline, hari, dan jam produktif mengikuti waktu tugas ditandai selesai. File mengikuti tanggal masuk My File dan sesi fokus mengikuti waktu sesi selesai.
+- `POST /api/google/calendar/pull`: tarik perubahan jadwal/deadline dan ulangi push yang tertunda; dipanggil tiap 60 detik ketika web aktif.
+- Pengaturan Google Calendar tersedia di Profil. Deadline memakai akhir event 15 menit di kalender Trackademia.
+- `create_all` dan `ensure_columns` akan menambah tabel `focus_sessions` serta kolom sinkronisasi nullable saat startup. Backup database sebelum mencoba.

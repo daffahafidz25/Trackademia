@@ -1,5 +1,7 @@
 "use client"
 
+import { CalendarSettings } from "@/features/calendar-sync/settings-card"
+
 import { useEffect, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { AtSign, Check, GraduationCap, LoaderCircle, X } from "lucide-react"
@@ -38,6 +40,7 @@ export function ProfilePage() {
     <>
       <Topbar crumbs={["Akun", "Profil"]} search="Cari…" />
       {loaded ? <ProfileForm key={user.username} /> : <div className="mx-auto h-96 max-w-4xl animate-pulse rounded-xl bg-muted/50" aria-hidden />}
+      {loaded && user.profileDone && <CalendarSettings />}
     </>
   )
 }

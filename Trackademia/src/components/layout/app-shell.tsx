@@ -31,6 +31,7 @@ import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
 import { UserProvider, useUser } from "@/components/shared/user"
 import { GoogleProvider } from "@/components/shared/google"
+import "@/features/wrapped/wrapped-banner.css"
 import { SIDEBAR_KEY } from "@/lib/theme-script"
 
 export const COMMAND_EVENT = "trackademia:command"
@@ -42,7 +43,7 @@ const NAV: NavItem[] = [
   { key: "jadwal", label: "Jadwal Kuliah", short: "Jadwal", icon: CalendarDays, href: "/jadwal" },
   { key: "my-file", label: "My File", short: "File", icon: FolderOpen, href: "/my-file" },
   { key: "focus", label: "Focus Timer", short: "Fokus", icon: Timer, href: "/focus" },
-  { key: "wrapped", label: "Semester Wrapped", icon: Sparkles },
+  { key: "wrapped", label: "Semester Wrapped", icon: Sparkles, href: "/wrapped" },
 ]
 
 /* ───────────────────────────── App intro (short) ───────────────────────────── */
@@ -170,6 +171,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
         {NAV.map((n, i) => {
           const Icon = n.icon
           const isActive = n.key === active
+          const isWrapped = n.key === "wrapped"
           return (
             <motion.button
               key={n.key}
@@ -183,7 +185,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
               title={n.label}
               className={cn(
                 "group relative flex h-11 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors lg:justify-start lg:collapsed:justify-center",
-                isActive ? "text-white" : "text-body hover:text-strong"
+                isWrapped ? "sw-nav" : isActive ? "text-white" : "text-body hover:text-strong"
               )}
             >
               {isActive && (
@@ -193,12 +195,12 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
                 />
               )}
-              {!isActive && hover === n.key && (
+              {!isActive && !isWrapped && hover === n.key && (
                 <motion.span layoutId="side-hover" className="absolute inset-0 rounded-md bg-brand-soft" transition={{ type: "spring", stiffness: 400, damping: 34 }} />
               )}
               <Icon className="relative size-[18px] shrink-0 transition-transform duration-300 group-hover:scale-110" />
               {n.key === "focus" && timer.running && <span aria-label="Timer berjalan" className="absolute top-2 left-[2.35rem] size-2 animate-pulse rounded-full bg-mk-emerald ring-2 ring-[var(--bg-surface-solid)] lg:left-7 lg:collapsed:left-[2.35rem]" />}
-              <span className="relative hidden flex-1 text-left lg:block lg:collapsed:hidden">{n.label}</span>
+              <span className="relative hidden flex-1 text-left lg:block lg:collapsed:hidden">{isWrapped ? <>Semester <em>Wrapped</em></> : n.label}</span>
               {n.badge && (
                 <span className={cn("num relative hidden rounded-pill px-1.5 text-[10px] font-bold lg:block", isActive ? "bg-white/25" : "bg-brand-soft text-brand dark:text-glow")}>{n.badge}</span>
               )}
@@ -348,17 +350,21 @@ function ShellInner({ children }: { children: ReactNode }) {
   }
   return (
     <>
-      <AppIntro />
-      <Sidebar active={active} onNav={onNav} />
-      <BottomNav active={active} onNav={onNav} />
-      {ready && <FocusFloating />}
+      <div hidden={active === "wrapped"}><AppIntro /></div>
       <FocusPip />
-      {/* ambient background */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
-        <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
-      </div>
-      <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+      {active === "wrapped" ? children : (
+        <>
+          <Sidebar active={active} onNav={onNav} />
+          <BottomNav active={active} onNav={onNav} />
+          {ready && <FocusFloating />}
+          {/* ambient background */}
+          <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+            <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
+            <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
+          </div>
+          <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+        </>
+      )}
     </>
   )
 }
