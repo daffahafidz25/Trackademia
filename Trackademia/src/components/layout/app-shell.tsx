@@ -341,6 +341,9 @@ function ShellInner({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? (pathname.startsWith("/pengaturan") ? "settings" : "")
+  // on phones the floating mini-player sits just above the bottom nav — leave room so the last content can scroll clear of it
+  const timer = useFocusTimer()
+  const miniOnScreen = timer.active && !timer.hidden && !timer.panel && !pathname.startsWith("/focus")
   // shell persists across routes, so reset scroll ourselves when the page changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" })
@@ -367,7 +370,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
             <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
           </div>
-          <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+          <div className={cn("min-h-screen overflow-x-clip px-3 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]", miniOnScreen ? "pb-48" : "pb-28")} >{children}</div>
         </>
       )}
     </>

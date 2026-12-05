@@ -22,7 +22,12 @@ export type ApiUser = {
 export type User = ApiUser & { initials: string }
 
 export const initialsOf = (name: string) =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?"
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("") || "?"
 export const toUser = (u: ApiUser): User => ({ ...u, initials: initialsOf(u.name) })
 
 /** Akun contoh: dipakai saat backend offline, supaya front-end tetap bisa dibuka (mode demo). */

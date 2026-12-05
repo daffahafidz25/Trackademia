@@ -1,7 +1,7 @@
 "use client"
 
 import { AlbumCover, RecapCard, TicketCard } from "./wrapped-preview"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { ArrowLeftRight, BarChart3, Bell, CalendarDays, FileText, FolderOpen, ListTodo, Pause, Play, RotateCcw, Sparkles, Timer, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -173,10 +173,23 @@ function TimerCard() {
 
 /* ───────────── 4. Semester Wrapped (same look as the real player: album + chapter cards) ───────────── */
 function WrappedCard() {
+  // the fan is laid out on a fixed 520×250 "stage" and scaled down as a whole, so on a phone it keeps the same
+  // proportions instead of the cards' minimum text sizes making them taller than the space they have
+  const STAGE_W = 520
+  const STAGE_H = 250
+  const box = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setScale(Math.min(1, e.contentRect.width / STAGE_W)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const cards = [
-    { k: "ticket", el: <TicketCard className="w-full" />, rest: { rotate: -11, x: "-78%", y: 16 }, hover: { rotate: -15, x: "-96%", y: 4 } },
-    { k: "album", el: <AlbumCover className="w-full" />, rest: { rotate: 0, x: "0%", y: -4 }, hover: { rotate: -3, x: "0%", y: -14 } },
-    { k: "recap", el: <RecapCard className="w-full" />, rest: { rotate: 10, x: "82%", y: 20 }, hover: { rotate: 14, x: "100%", y: 6 } },
+    { k: "ticket", el: <TicketCard className="w-full" />, w: 150, rest: { rotate: -11, x: -150, y: 18 }, hover: { rotate: -15, x: -176, y: 6 } },
+    { k: "album", el: <AlbumCover className="w-full" />, w: 196, rest: { rotate: 0, x: 0, y: -2 }, hover: { rotate: -3, x: 0, y: -12 } },
+    { k: "recap", el: <RecapCard className="w-full" />, w: 150, rest: { rotate: 10, x: 156, y: 22 }, hover: { rotate: 14, x: 182, y: 8 } },
   ]
   return (
     <SpotlightCard className="group flex h-full flex-col p-6 sm:p-8">
@@ -186,23 +199,33 @@ function WrappedCard() {
         title="Satu semester, diputar ulang."
         desc="8 bagian cerita — tugas tuntas, matkul tersibuk, ketepatan deadline, ritme & waktu fokus — ditutup kartu persona PNG."
       />
-      <motion.div initial="rest" animate="rest" whileHover="hover" className="@container relative z-10 mt-6 flex h-56 flex-1 items-center justify-center">
+      <div ref={box} className="relative z-10 mt-6 flex flex-1 items-end justify-center" style={{ minHeight: STAGE_H * scale }}>
         <div
           aria-hidden
-          className="absolute inset-x-6 inset-y-2 -z-10 rounded-2xl bg-[radial-gradient(ellipse_at_70%_60%,#593c73,transparent_65%),#18141b] opacity-90 transition-opacity group-hover:opacity-100"
+          className="absolute inset-x-0 inset-y-1 -z-10 rounded-2xl bg-[radial-gradient(ellipse_at_70%_60%,#593c73,transparent_65%),#18141b] opacity-90 transition-opacity group-hover:opacity-100"
         />
-        {cards.map((c, i) => (
+        <div className="relative shrink-0" style={{ width: STAGE_W * scale, height: STAGE_H * scale }}>
           <motion.div
-            key={c.k}
-            className={cn("absolute", c.k === "album" ? "w-[min(38%,180px)]" : "w-[min(30%,140px)]")}
-            style={{ zIndex: c.k === "album" ? 3 : i }}
-            variants={{ rest: c.rest, hover: c.hover }}
-            transition={{ type: "spring", stiffness: 200, damping: 20 }}
+            initial="rest"
+            animate="rest"
+            whileHover="hover"
+            className="@container absolute top-0 left-0 flex origin-top-left items-center justify-center"
+            style={{ width: STAGE_W, height: STAGE_H, scale }}
           >
-            {c.el}
+            {cards.map((c, i) => (
+              <motion.div
+                key={c.k}
+                className="absolute"
+                style={{ width: c.w, zIndex: c.k === "album" ? 3 : i }}
+                variants={{ rest: c.rest, hover: c.hover }}
+                transition={{ type: "spring", stiffness: 200, damping: 20 }}
+              >
+                {c.el}
+              </motion.div>
+            ))}
           </motion.div>
-        ))}
-      </motion.div>
+        </div>
+      </div>
     </SpotlightCard>
   )
 }
