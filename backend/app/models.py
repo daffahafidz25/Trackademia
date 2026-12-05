@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -137,6 +137,15 @@ class FileItem(Base):
 
     course: Mapped[Course] = relationship(lazy="joined")
 
+
+
+class FileBlob(Base):
+    """Isi file upload saat FILE_STORAGE=db (hosting tanpa disk permanen, mis. Vercel). Satu baris per file."""
+
+    __tablename__ = "file_blobs"
+
+    file_id: Mapped[str] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
 
 class ClassSession(Base):
     """Satu slot jadwal kuliah yang berulang tiap minggu."""

@@ -3,6 +3,7 @@
 import mimetypes
 import re
 import uuid
+from urllib.parse import quote
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
@@ -17,6 +18,7 @@ from ..deps import DB, CurrentUser, course_by_key
 from ..google import client_for
 from ..google import drive as gdrive
 from ..models import Course, DocType, FileItem, User, aware
+from .. import storage
 from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource, Model
 
 router = APIRouter(prefix="/api/files", tags=["my file"])
@@ -83,10 +85,9 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
     connected. Shared by My File uploads and task attachments (WBS: lampiran tugas otomatis masuk My File)."""
     semester = semester_label(user.angkatan)
     folder = settings.upload_dir / str(user.id) / _safe(semester) / _safe(course.name)
-    folder.mkdir(parents=True, exist_ok=True)
     limit = settings.max_upload_mb * 1024 * 1024
     created: list[FileItem] = []
-    written: list[Path] = []
+    written: list[str] = []
     try:
         for up in files:
             ext = _ext_of(up.filename or "")
@@ -94,9 +95,6 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
             if len(data) > limit:
                 raise HTTPException(413, f"“{up.filename}” lebih dari {settings.max_upload_mb} MB.")
             fid = str(uuid.uuid4())
-            path = folder / f"{fid}_{_safe(up.filename or 'file')}"
-            path.write_bytes(data)
-            written.append(path)
             item = FileItem(
                 id=fid,
                 user_id=user.id,
@@ -110,16 +108,17 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
                 source_kind="tugas" if task_id else "upload",
                 source_task=task_title,
                 task_id=task_id,
-                storage_path=str(path),
                 mime=up.content_type or mimetypes.guess_type(up.filename or "")[0],
             )
             db.add(item)
+            db.flush()  # the row must exist before its bytes (file_blobs references files.id)
+            item.storage_path = storage.save(db, item, data, folder / f"{fid}_{_safe(up.filename or 'file')}")
+            written.append(item.storage_path)
             created.append(item)
         db.commit()
     except Exception:
         db.rollback()
-        for p in written:
-            p.unlink(missing_ok=True)
+        storage.discard_disk(written)
         raise
     for item in created:
         db.refresh(item)
@@ -135,8 +134,7 @@ def remove_file(db: DB, user: User, f: FileItem) -> None:
     with client_for(db, user, settings.google_drive_scope) as g:
         if g is not None:
             gdrive.trash(g, f)
-    if f.storage_path:
-        Path(f.storage_path).unlink(missing_ok=True)
+    storage.remove(db, f)
     db.delete(f)
     db.commit()
 
@@ -279,11 +277,14 @@ def delete_file(file_id: str, db: DB, user: CurrentUser):
 @router.get("/{file_id}/content")
 def download_file(file_id: str, db: DB, user: CurrentUser, inline: bool = False):
     f = _get(db, user, file_id)
-    if not f.storage_path or not Path(f.storage_path).exists():
+    if not storage.has_bytes(db, f):
         raise HTTPException(404, "File ini contoh (demo) — belum ada isi yang bisa diunduh.")
-    return FileResponse(
-        f.storage_path,
-        media_type=f.mime or "application/octet-stream",
-        filename=f"{f.name}.{f.ext}",
-        content_disposition_type="inline" if inline else "attachment",
-    )
+    media_type = f.mime or "application/octet-stream"
+    disposition = "inline" if inline else "attachment"
+    if not f.storage_path.startswith(storage.DB_PREFIX):
+        return FileResponse(f.storage_path, media_type=media_type, filename=f"{f.name}.{f.ext}", content_disposition_type=disposition)
+    # stored in the database: same headers as FileResponse (RFC 6266 filename*, so names with é / spaces survive)
+    name = f"{f.name}.{f.ext}"
+    quoted = quote(name)
+    cd = f'{disposition}; filename="{name}"' if quoted == name else f"{disposition}; filename*=utf-8''{quoted}"
+    return Response(storage.read(db, f), media_type=media_type, headers={"Content-Disposition": cd})

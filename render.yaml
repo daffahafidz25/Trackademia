@@ -29,6 +29,8 @@ services:
           property: connectionString
       - key: UPLOAD_DIR
         value: /var/data/uploads
+      - key: FILE_STORAGE       # ada disk permanen → simpan file di disk (bukan di database)
+        value: disk
       - key: SECRET_KEY
         generateValue: true     # dibuat acak oleh Render; jangan diganti setelah ada user (token Google terenkripsi)
       - key: ALLOW_DEMO_USER

@@ -128,6 +128,12 @@ Token disimpan **terenkripsi** (kunci diturunkan dari `SECRET_KEY`; ganti `SECRE
 Front-end (Next.js) di **Vercel**, backend (folder ini) di host Python dengan **PostgreSQL** dan **persistent disk**.
 Contoh di bawah memakai **Render** — `render.yaml` di root repo sudah menyiapkan semuanya (Railway/Fly.io mirip).
 
+**Opsi gratis tanpa kartu: Vercel + Neon.** Backend bisa di-deploy sebagai project Vercel kedua (entrypoint di
+`pyproject.toml` root) dengan database **Neon**. Karena Vercel tidak punya disk permanen, isi file upload disimpan di
+database: `FILE_STORAGE=db` (otomatis bila `DATABASE_URL` bukan SQLite, tabel `file_blobs`) dan `MAX_UPLOAD_MB=4`
+(Vercel menolak kiriman > ~4,5 MB; front-end menolak file kebesaran sebelum dikirim). Sisanya sama dengan tabel di
+bawah (pakai mode proxy). Kuota Neon gratis terbatas (cek dashboard Neon), cukup untuk demo/tugas.
+
 **1. Database & backend (Render)**
 1. Render → **New → Blueprint** → pilih repo ini. Render membuat database `trackademia-db` dan web service
    `trackademia-api` (root `backend`, Python dari `.python-version`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`,
@@ -142,7 +148,7 @@ Contoh di bawah memakai **Render** — `render.yaml` di root repo sudah menyiapk
 
 | | Proxy lewat Vercel (disarankan tanpa domain sendiri) | Domain sendiri (`app.` + `api.`) |
 |---|---|---|
-| Env Vercel | `NEXT_PUBLIC_API_URL=` (kosong), `API_PROXY_TARGET=https://trackademia-api.onrender.com` | `NEXT_PUBLIC_API_URL=https://api.domainmu` |
+| Env Vercel | `NEXT_PUBLIC_API_URL=/` (garis miring saja = domain sendiri), `API_PROXY_TARGET=<alamat backend>` | `NEXT_PUBLIC_API_URL=https://api.domainmu` |
 | `BACKEND_URL` (Render) | alamat Vercel, mis. `https://trackademia.vercel.app` | `https://api.domainmu` |
 | `FRONTEND_URL` / `CORS_ORIGINS` | alamat Vercel | `https://app.domainmu` |
 | `COOKIE_SAMESITE` | `lax` | `lax` |

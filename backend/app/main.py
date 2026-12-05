@@ -17,10 +17,8 @@ from .schemas import UserOut
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(engine)
     ensure_columns(engine)
-    try:
+    if settings.file_storage == "disk":
         settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        pass
     yield
 
 
@@ -32,7 +30,8 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.cors_origins,"https://trackademia-m8ej.vercel.app"],
+    # CORS_ORIGINS (comma-separated) plus FRONTEND_URL, so the deployed site is always allowed
+    allow_origins=list(dict.fromkeys([*settings.cors_origins, settings.frontend_url])),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -53,7 +52,8 @@ app.include_router(productivity.router)
 
 @app.get("/api/health", tags=["sistem"])
 def health():
-    return {"status": "ok"}
+    # maxUploadMb lets the web app refuse oversized files before sending them
+    return {"status": "ok", "maxUploadMb": settings.max_upload_mb}
 
 
 @app.get("/api/me", response_model=UserOut, tags=["sistem"])
