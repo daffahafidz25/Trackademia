@@ -9,7 +9,7 @@ from . import auth
 from .config import settings
 from .db import Base, engine, ensure_columns
 from .deps import CurrentUser
-from .routers import catalog, files, google, profile, schedule, tasks, productivity
+from .routers import catalog, dashboard, files, google, profile, schedule, tasks, productivity
 from .schemas import UserOut
 
 
@@ -33,6 +33,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # the web app reads the file name of .ics / .csv downloads
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(auth.router)
@@ -42,6 +44,7 @@ app.include_router(schedule.router)
 app.include_router(profile.router)
 app.include_router(google.router)
 app.include_router(tasks.router)
+app.include_router(dashboard.router)
 app.include_router(productivity.router)
 
 

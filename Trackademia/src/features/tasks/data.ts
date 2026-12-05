@@ -22,11 +22,14 @@ export type Task = {
   subtasks: Subtask[]
   attachments: Attachment[]
   doneAt: number | null
+  /** next reminder moment (epoch ms), computed by the backend from the reminder settings; null/absent = none */
+  nextReminder?: number | null
 }
 
-export type ApiTask = Omit<Task, "deadline" | "doneAt"> & {
+export type ApiTask = Omit<Task, "deadline" | "doneAt" | "nextReminder"> & {
   deadline: string
   doneAt: string | null
+  nextReminder: string | null
   progress: number
 }
 export const fromApi = (t: ApiTask): Task => ({
@@ -34,6 +37,7 @@ export const fromApi = (t: ApiTask): Task => ({
   level: t.level as Task["level"],
   deadline: new Date(t.deadline).getTime(),
   doneAt: t.doneAt ? new Date(t.doneAt).getTime() : null,
+  nextReminder: t.nextReminder ? new Date(t.nextReminder).getTime() : null,
 })
 export const toApi = (t: Task) => ({
   title: t.title,
@@ -82,14 +86,7 @@ export const DEFAULT_REMINDERS: ReminderCfg = {
   inApp: true,
   browser: false,
 }
-/** next reminder moment for a task, or null */
-export const nextReminder = (t: Task, cfg: ReminderCfg, now: number) =>
-  t.reminder
-    ? (cfg.offsets
-        .map((h) => t.deadline - h * 36e5)
-        .filter((x) => x > now)
-        .sort((a, b) => a - b)[0] ?? null)
-    : null
+// the next reminder per task is computed by the backend (TaskOut.nextReminder, app/routers/tasks.py)
 
 export type NotifKind = "reminder" | "late" | "done" | "added" | "attach" | "timer"
 export type Notif = {

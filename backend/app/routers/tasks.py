@@ -1,7 +1,9 @@
 """Tugas (WBS: Task Management + Dashboard + Reminder), pengingat, dan notifikasi."""
 
+import csv
+import io
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
@@ -57,6 +59,8 @@ class TaskOut(Model):
     progress: int
     done_at: datetime | None
     created_at: datetime
+    #: the next reminder moment for this task under the user's reminder settings (None = no more reminders)
+    next_reminder: datetime | None = None
 
 
 class TaskIn(Model):
@@ -100,7 +104,17 @@ class NotificationIn(Model):
 
 
 # ───────────────────────────── helpers ─────────────────────────────
-def to_out(t: Task) -> TaskOut:
+def next_reminder(t: Task, offsets: list[int], now: datetime | None = None) -> datetime | None:
+    """Earliest upcoming "H-x" moment for an open task with reminders on, e.g. deadline − 24 h."""
+    if not t.reminder or t.done_at is not None:
+        return None
+    now = now or datetime.now(UTC)
+    dl = aware(t.deadline)
+    upcoming = [dl - timedelta(hours=h) for h in offsets if dl - timedelta(hours=h) > now]
+    return min(upcoming, default=None)
+
+
+def to_out(t: Task, offsets: list[int] | None = None) -> TaskOut:
     return TaskOut(
         id=t.id,
         title=t.title,
@@ -113,7 +127,12 @@ def to_out(t: Task) -> TaskOut:
         progress=t.progress,
         done_at=aware(t.done_at),
         created_at=aware(t.created_at),
+        next_reminder=next_reminder(t, offsets) if offsets is not None else None,
     )
+
+
+def _offsets(db: DB, user: User) -> list[int]:
+    return offsets_of(settings_of(db, user))
 
 
 def _get(db: DB, user: User, tid: str) -> Task:
@@ -208,10 +227,44 @@ def _sync_task(db: DB, user: User, t: Task, delete: bool = False):
 
 
 # ───────────────────────────── tasks ─────────────────────────────
+WIB = timezone(timedelta(hours=7))
+CRLF = chr(13) + chr(10)  # RFC 4180 line endings
+BOM = chr(0xFEFF)  # lets Excel detect UTF-8
+CSV_HEADER = ["Judul", "Mata kuliah", "Kesulitan", "Deadline (WIB)", "Progres (%)", "Sub-tugas selesai", "Status"]
+
+
+def task_status(t: Task, now: datetime) -> str:
+    if t.progress == 100:
+        return "Selesai"
+    return "Terlambat" if aware(t.deadline) < now else "Berjalan"
+
+
+@router.get("/tasks/export.csv", response_class=Response, name="Ekspor tugas (.csv)")
+def export_tasks_csv(db: DB, user: CurrentUser):
+    """Semua tugas + progresnya sebagai CSV (UTF-8 dengan BOM supaya Excel membaca huruf Indonesia dengan benar)."""
+    now = datetime.now(UTC)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator=CRLF)
+    w.writerow(CSV_HEADER)
+    for t in db.scalars(select(Task).where(Task.user_id == user.id).order_by(Task.deadline)).unique():
+        w.writerow([
+            t.title,
+            t.course.name if t.course else "",
+            LEVELS[t.level],
+            aware(t.deadline).astimezone(WIB).strftime("%d/%m/%Y %H.%M"),
+            t.progress,
+            f"{sum(s.done for s in t.subtasks)}/{len(t.subtasks)}",
+            task_status(t, now),
+        ])
+    name = f"trackademia-tugas-{now.astimezone(WIB):%Y-%m-%d}.csv"
+    return Response(BOM + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/tasks", response_model=list[TaskOut])
 def list_tasks(db: DB, user: CurrentUser):
     tasks = db.scalars(select(Task).where(Task.user_id == user.id).order_by(Task.deadline)).unique().all()
-    return [to_out(t) for t in tasks]
+    offs = _offsets(db, user)
+    return [to_out(t, offs) for t in tasks]
 
 
 @router.post("/tasks", response_model=TaskOut, status_code=201)
@@ -226,7 +279,7 @@ def create_task(body: TaskIn, db: DB, user: CurrentUser):
     db.commit()
     db.refresh(t)
     _sync_task(db, user, t)
-    return to_out(t)
+    return to_out(t, _offsets(db, user))
 
 
 @router.put("/tasks/{tid}", response_model=TaskOut)
@@ -246,7 +299,7 @@ def update_task(tid: str, body: TaskIn, db: DB, user: CurrentUser):
     db.commit()
     db.refresh(t)
     _sync_task(db, user, t)
-    return to_out(t)
+    return to_out(t, _offsets(db, user))
 
 
 @router.delete("/tasks/{tid}", status_code=204)
@@ -275,7 +328,7 @@ async def attach_files(tid: str, db: DB, user: CurrentUser, files: Annotated[lis
     _notify(db, user, "attach", f"{len(created)} file dilampirkan ke {t.title} — otomatis masuk My File.")
     db.commit()
     db.refresh(t)
-    return to_out(t)
+    return to_out(t, _offsets(db, user))
 
 
 @router.delete("/tasks/{tid}/files/{fid}", response_model=TaskOut)
@@ -287,7 +340,7 @@ def remove_attachment(tid: str, fid: str, db: DB, user: CurrentUser):
         raise HTTPException(404, "Lampiran tidak ditemukan.")
     remove_file(db, user, f)
     db.refresh(t)
-    return to_out(t)
+    return to_out(t, _offsets(db, user))
 
 
 # ───────────────────────────── reminders ─────────────────────────────

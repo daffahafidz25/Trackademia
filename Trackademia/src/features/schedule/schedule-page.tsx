@@ -8,10 +8,11 @@ import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/
 import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
 import { useSemester, useUser } from "@/components/shared/user"
+import { useBackend } from "@/components/shared/backend"
 import { useGoogle } from "@/components/shared/google"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
-import { api } from "@/lib/api"
+import { api, downloadFile, errorText } from "@/lib/api"
 import { CountUp, Stat } from "@/components/shared/stat"
 import { cn } from "@/lib/utils"
 import { CourseList } from "./course-list"
@@ -28,7 +29,6 @@ import {
   INITIAL_SESSIONS,
   SEMESTER_WEEKS,
   addDays,
-  buildICS,
   clockOf,
   conflictIds,
   dayIndexOf,
@@ -78,6 +78,7 @@ function Schedule() {
   const [syncing, setSyncing] = useState(false)
   const tmpSeq = useRef(0) // optimistic ids until the server returns the real one
   const google = useGoogle()
+  const online = useBackend()
   /** null = backend offline (demo); otherwise real Google Calendar connection */
   const gLive = google.status !== null
   const calConnected = !!google.status?.calendar.connected
@@ -230,15 +231,18 @@ function Schedule() {
       setSyncing(false)
     }
   }
-  const exportIcs = () => {
-    const blob = new Blob([buildICS(sessions, new Date(), course)], { type: "text/calendar;charset=utf-8" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = "jadwal-kuliah-trackademia.ics"
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    toast({ tone: "success", title: "jadwal-kuliah-trackademia.ics diunduh", desc: "Impor ke Google Calendar, Apple Calendar, atau Outlook." })
+  // the .ics file is built by the backend (GET /api/sessions/export.ics, app/routers/schedule.py)
+  const exportIcs = async () => {
+    if (!online) {
+      toast({ tone: "info", title: "Ekspor butuh server", desc: "Mode demo (offline) tidak bisa membuat file .ics." })
+      return
+    }
+    try {
+      const name = await downloadFile("/api/sessions/export.ics", "jadwal-kuliah-trackademia.ics")
+      toast({ tone: "success", title: `${name} diunduh`, desc: "Impor ke Google Calendar, Apple Calendar, atau Outlook." })
+    } catch (e) {
+      toast({ tone: "info", title: "Ekspor gagal", desc: errorText(e) })
+    }
   }
   const focusGap = (gap: number, after: Session) => {
     const n = Math.max(1, Math.floor(gap / 30))

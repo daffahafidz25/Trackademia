@@ -14,10 +14,11 @@ import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/
 import { CountUp, Stat } from "@/components/shared/stat"
 import { useSemester, useUser } from "@/components/shared/user"
 import { cn } from "@/lib/utils"
-import { LEVELS, fmtDeadline, isDone, isLate, nextReminder, progress, timeLeft, type Notif } from "@/features/tasks/data"
+import { LEVELS, fmtDeadline, isDone, progress, timeLeft, type Notif } from "@/features/tasks/data"
 import { LevelChip, ProgressBar } from "@/features/tasks/task-drawer"
 import { NOTIF_ICON, useNotifs } from "@/features/notifications/notifications"
 import { useTaskWorkspace } from "@/features/tasks/workspace"
+import { useDashboardSummary } from "./use-summary"
 import { useFocusTimer } from "@/features/focus-timer/timer"
 
 type Window = "3" | "7" | "all"
@@ -30,7 +31,7 @@ export function DashboardPage() {
   const notif = useNotifs()
   const timer = useFocusTimer()
   const ws = useTaskWorkspace()
-  const { tasks, now, cfg } = ws
+  const { tasks, now } = ws
   const [subject, setSubject] = useState("all")
   const [level, setLevel] = useState<number | "all">("all")
   const [win, setWin] = useState<Window>("7")
@@ -42,21 +43,16 @@ export function DashboardPage() {
     return () => clearTimeout(t)
   }, [])
 
+  // every number on this page comes from the backend (app/routers/dashboard.py); only the list filter runs here
+  const sum = useDashboardSummary(tasks)
   const open = tasks.filter((t) => !isDone(t))
-  const done = tasks.length - open.length
-  const late = now ? open.filter((t) => isLate(t, now)) : []
-  const soon = now ? open.filter((t) => t.deadline >= now && t.deadline - now <= 7 * 864e5) : []
-  const doneWeek = now ? tasks.filter((t) => t.doneAt && now - t.doneAt <= 7 * 864e5).length : 0
   const urgent = open
     .filter((t) => (subject === "all" || t.subject === subject) && (level === "all" || t.level === level) && (win === "all" || !now || t.deadline - now <= +win * 864e5))
     .sort((a, b) => a.deadline - b.deadline)
-  const perCourse = courses
-    .map((c) => ({ c, n: open.filter((t) => t.subject === c.key).length }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n)
-  const none = open.filter((t) => !t.subject).length
+  const perCourse = sum.perCourse.map((x) => ({ c: courseOf(x.key), n: x.open }))
+  const none = sum.noCourse
   const maxBar = Math.max(1, none, ...perCourse.map((x) => x.n))
-  const ratio = tasks.length ? done / tasks.length : 0
+  const ratio = sum.doneRatio / 100
   const unread = notif.unread
   const first = user.name.split(" ")[0]
 
@@ -69,11 +65,11 @@ export function DashboardPage() {
         accent="siap produktif?"
         subtitle={
           <span>
-            <span className="num font-semibold text-strong">{open.length}</span> tugas belum selesai
-            {late.length > 0 && (
+            <span className="num font-semibold text-strong">{sum.open}</span> tugas belum selesai
+            {sum.late > 0 && (
               <>
                 {" · "}
-                <span className="num font-semibold text-mk-rose">{late.length}</span> <span className="text-mk-rose">terlambat</span>
+                <span className="num font-semibold text-mk-rose">{sum.late}</span> <span className="text-mk-rose">terlambat</span>
               </>
             )}
           </span>
@@ -105,10 +101,10 @@ export function DashboardPage() {
       >
         {(
           [
-            [ListChecks, "Tugas aktif", "cobalt", open.length],
-            [CircleAlert, "Terlambat", "rose", late.length],
-            [Flame, "Deadline 7 hari", "amber", soon.length],
-            [CheckCircle2, "Selesai minggu ini", "emerald", doneWeek],
+            [ListChecks, "Tugas aktif", "cobalt", sum.open],
+            [CircleAlert, "Terlambat", "rose", sum.late],
+            [Flame, "Deadline 7 hari", "amber", sum.soon],
+            [CheckCircle2, "Selesai minggu ini", "emerald", sum.doneWeek],
           ] as const
         ).map(([icon, label, tone, v]) => (
           <motion.div key={label} variants={fadeUp}>
@@ -200,7 +196,7 @@ export function DashboardPage() {
                 {urgent.slice(0, 8).map((t, i) => {
                   const c = t.subject ? courseOf(t.subject) : null
                   const left = now ? timeLeft(t.deadline, now) : null
-                  const rem = now ? nextReminder(t, cfg, now) : null
+                  const rem = t.nextReminder ?? null
                   const p = progress(t)
                   return (
                     <motion.li
@@ -277,9 +273,9 @@ export function DashboardPage() {
             <div className="mt-4 flex items-center gap-5">
               <Donut ratio={ratio} />
               <ul className="space-y-2 text-xs">
-                <Legend color="var(--mk-emerald)" label="Selesai" n={done} />
-                <Legend color="var(--brand-primary)" label="Berjalan" n={open.length - late.length} />
-                <Legend color="var(--mk-rose)" label="Terlambat" n={late.length} />
+                <Legend color="var(--mk-emerald)" label="Selesai" n={sum.done} />
+                <Legend color="var(--brand-primary)" label="Berjalan" n={sum.open - sum.late} />
+                <Legend color="var(--mk-rose)" label="Terlambat" n={sum.late} />
               </ul>
             </div>
           </Reveal>

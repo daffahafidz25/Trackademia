@@ -31,7 +31,6 @@ import {
 import Link from "next/link"
 import { Topbar } from "@/components/layout/app-shell"
 import { useBackend } from "@/components/shared/backend"
-import { useCourses } from "@/components/shared/courses"
 import { useGoogle } from "@/components/shared/google"
 import { PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal } from "@/components/shared/primitives"
@@ -39,13 +38,13 @@ import { readThemePref, setThemePref, useTheme, type ThemePref } from "@/compone
 import { NotifyTest } from "@/components/shared/notify-test"
 import { useToast } from "@/components/shared/toast"
 import { useSemester, useUser } from "@/components/shared/user"
-import { errorText } from "@/lib/api"
+import { downloadFile, errorText } from "@/lib/api"
 import { DEFAULT_TASK_DEFAULTS, readTaskDefaults, setMotionPref, setSidebarCollapsed, useMotionPref, useSidebarCollapsed, writeTaskDefaults, type TaskDefaults } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
 import { useNotifs } from "@/features/notifications/notifications"
 import { useFocusTimer, type TimerCfg } from "@/features/focus-timer/timer"
 import { PopupSettings } from "@/features/focus-timer/timer-ui"
-import { LEVELS, LEVEL_TONE, progress } from "@/features/tasks/data"
+import { LEVELS, LEVEL_TONE } from "@/features/tasks/data"
 import { ReminderForm } from "@/features/tasks/reminder-modal"
 import { Switch } from "@/features/tasks/task-drawer"
 import { useReminders, useTasks } from "@/features/tasks/use-tasks"
@@ -698,34 +697,24 @@ function GoogleSection() {
 function AccountSection() {
   const { user, logout } = useUser()
   const { tasks } = useTasks()
-  const { courseOf } = useCourses()
+  const online = useBackend()
   const t = useFocusTimer()
   const toast = useToast()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const exportCsv = () => {
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
-    const rows = [
-      ["Judul", "Mata kuliah", "Kesulitan", "Deadline", "Progres (%)", "Sub-tugas selesai", "Status"],
-      ...tasks.map((x) => [
-        x.title,
-        x.subject ? courseOf(x.subject).name : "",
-        LEVELS[x.level],
-        new Date(x.deadline).toLocaleString("id-ID"),
-        progress(x),
-        `${x.subtasks.filter((s) => s.done).length}/${x.subtasks.length}`,
-        progress(x) === 100 ? "Selesai" : x.deadline < Date.now() ? "Terlambat" : "Berjalan",
-      ]),
-    ]
-    // BOM so Excel opens UTF-8 (judul berbahasa Indonesia) correctly
-    const blob = new Blob(["﻿" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" })
-    const a = document.createElement("a")
-    a.href = URL.createObjectURL(blob)
-    a.download = `trackademia-tugas-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-    toast({ tone: "success", title: "Tugas diekspor", desc: `${tasks.length} tugas → ${a.download}` })
+  // the CSV is built by the backend (GET /api/tasks/export.csv, app/routers/tasks.py)
+  const exportCsv = async () => {
+    if (!online) {
+      toast({ tone: "info", title: "Ekspor butuh server", desc: "Mode demo (offline) tidak bisa membuat file CSV." })
+      return
+    }
+    try {
+      const name = await downloadFile("/api/tasks/export.csv", "trackademia-tugas.csv")
+      toast({ tone: "success", title: "Tugas diekspor", desc: `${tasks.length} tugas → ${name}` })
+    } catch (e) {
+      toast({ tone: "info", title: "Ekspor gagal", desc: errorText(e) })
+    }
   }
 
   const clear = async () => {
