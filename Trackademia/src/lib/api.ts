@@ -1,5 +1,6 @@
 /** Thin client for the Python backend (folder `backend/`, FastAPI). */
 
+/** Backend base URL. Empty string = same origin (production behind the Vercel /api proxy, see next.config.ts). */
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "")
 
 /** Halaman login SSO UI (backend mengarahkan ke sso.ui.ac.id, lalu kembali ke `next`). */

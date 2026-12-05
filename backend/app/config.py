@@ -35,6 +35,15 @@ def _sqlite_url(url: str) -> str:
     return url
 
 
+def _database_url(url: str) -> str:
+    """Accept the URL exactly as hosts hand it out. Render/Railway/Heroku give `postgres://…` or `postgresql://…`;
+    SQLAlchemy needs the driver named (`postgresql+psycopg://…`, psycopg 3 from requirements.txt)."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return _sqlite_url(url)
+
+
 def _path(value: str) -> Path:
     p = Path(value)
     return p if p.is_absolute() else (BASE_DIR / p).resolve()
@@ -42,7 +51,7 @@ def _path(value: str) -> Path:
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = _sqlite_url(os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
+    database_url: str = _database_url(os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
     upload_dir: Path = _path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
     cors_origins: list[str] = field(default_factory=lambda: _list(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")))
     #: label of the active semester — files are stored under Academic Tracker/<semester>/<matkul>

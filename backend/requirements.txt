@@ -7,6 +7,8 @@ pydantic==2.14.4
 itsdangerous==2.2.0
 httpx==0.28.1
 cryptography==50.0.2
+# PostgreSQL driver (production). Local development keeps using SQLite.
+psycopg[binary]==3.3.2
 
 # dev / tes
 pytest==9.2.0

@@ -15,7 +15,11 @@ class Base(DeclarativeBase):
 
 def make_engine(url: str) -> Engine:
     is_sqlite = url.startswith("sqlite")
-    engine = create_engine(url, connect_args={"check_same_thread": False} if is_sqlite else {})
+    if is_sqlite:
+        engine = create_engine(url, connect_args={"check_same_thread": False})
+    else:
+        # hosted Postgres closes idle connections; check each one before use and recycle them every 5 minutes
+        engine = create_engine(url, pool_pre_ping=True, pool_recycle=300)
     if is_sqlite:
 
         @event.listens_for(engine, "connect")
