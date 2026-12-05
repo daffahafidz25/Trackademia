@@ -36,6 +36,7 @@ import { useGoogle } from "@/components/shared/google"
 import { PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal } from "@/components/shared/primitives"
 import { readThemePref, setThemePref, useTheme, type ThemePref } from "@/components/shared/theme-provider"
+import { NotifyTest } from "@/components/shared/notify-test"
 import { useToast } from "@/components/shared/toast"
 import { useSemester, useUser } from "@/components/shared/user"
 import { errorText } from "@/lib/api"
@@ -343,31 +344,10 @@ function ThemePreview({ kind }: { kind: ThemePref }) {
 function NotificationSection() {
   const { cfg, save } = useReminders()
   const n = useNotifs()
-  const toast = useToast()
   const { flash, badge } = useSaved()
-  const [perm, setPerm] = useState<NotificationPermission | "unsupported">("default")
-  useEffect(() => {
-    const t = setTimeout(() => setPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission), 0)
-    return () => clearTimeout(t)
-  }, [])
-  const ask = async () => {
-    try {
-      const r = await Notification.requestPermission()
-      setPerm(r)
-      toast(r === "granted" ? { tone: "success", title: "Notifikasi browser diizinkan" } : { tone: "info", title: "Izin ditolak", desc: "Ubah lewat ikon gembok di samping alamat situs." })
-    } catch {
-      setPerm("unsupported")
-    }
-  }
   const setP = (p: Parameters<typeof n.setPrefs>[0]) => {
     n.setPrefs(p)
     flash()
-  }
-  const PERM: Record<string, [string, string]> = {
-    granted: ["Diizinkan", "emerald"],
-    denied: ["Diblokir", "rose"],
-    default: ["Belum ditanya", "amber"],
-    unsupported: ["Tidak didukung", "rose"],
   }
   return (
     <Section id="notifikasi" icon={BellRing} title="Notifikasi & pengingat" desc="Kapan Trackademia mengingatkan deadline, dan bagaimana caranya.">
@@ -420,18 +400,8 @@ function NotificationSection() {
             )}
           </AnimatePresence>
         </Row>
-        <Row label="Izin notifikasi browser" hint="Dibutuhkan agar pengingat & timer tetap muncul saat tab tidak aktif.">
-          <span
-            className="rounded-pill px-2.5 py-1 text-[11px] font-bold"
-            style={{ color: `var(--mk-${PERM[perm][1]})`, background: `color-mix(in oklab, var(--mk-${PERM[perm][1]}) 14%, transparent)` }}
-          >
-            {PERM[perm][0]}
-          </span>
-          {perm === "default" && (
-            <button onClick={() => void ask()} className={btn}>
-              Izinkan
-            </button>
-          )}
+        <Row label="Notifikasi browser" hint="Dipakai pengingat & Focus Timer saat kamu lagi di tab atau aplikasi lain. Pakai “Tes 5 detik”, lalu pindah aplikasi untuk mengecek.">
+          <NotifyTest />
         </Row>
       </Card>
     </Section>

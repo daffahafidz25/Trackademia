@@ -5,7 +5,7 @@ import { createPortal } from "react-dom"
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { doneCopy, isFocusPhase, labelOf, useFocusTimer } from "./timer"
-import { ModePills, PhaseSwitch, TimerRing, btnGhost, btnPrimary, fmtClock } from "./timer-ui"
+import { ClockText, ModePills, PhaseSwitch, TimerRing, btnGhost, btnPrimary, fmtClock } from "./timer-ui"
 
 const SIZES = { compact: [300, 150], normal: [320, 380], large: [420, 560] } as const
 
@@ -35,6 +35,26 @@ function PipView({ win }: { win: Window }) {
   }
 
   // session finished: big, clear call to action (the main tab also rings the alarm)
+  // "yakin mau ganti sesi?" — answered right here when the user is looking at the pop-up
+  if (t.confirm)
+    return (
+      <main className="grid min-h-screen place-items-center bg-canvas p-4 text-center font-sans">
+        <div>
+          <p className="text-3xl">{t.confirm.toBreak ? "☕" : "🎯"}</p>
+          <h1 className="mt-2 text-base font-bold text-strong">{t.confirm.title}</h1>
+          <p className="mt-1 text-xs leading-relaxed text-body">{t.confirm.desc}</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <button onClick={() => t.answerConfirm(false)} className="h-10 rounded-pill border border-line px-4 text-sm font-semibold text-strong">
+              {t.confirm.cancel}
+            </button>
+            <button onClick={() => t.answerConfirm(true)} className={cn(btnPrimary, "h-10 px-5 text-sm")}>
+              {t.confirm.ok}
+            </button>
+          </div>
+        </div>
+      </main>
+    )
+
   if (t.done) {
     const copy = doneCopy(t.done, t.cfg)
     return (
@@ -135,7 +155,7 @@ function PipView({ win }: { win: Window }) {
       <div className="relative grid flex-1 place-items-center py-2">
         <TimerRing size={large ? 230 : 170} stroke={large ? 13 : 10}>
           <div>
-            <p className={cn("num leading-none font-semibold tracking-tight text-strong", large ? "text-6xl" : "text-[2.6rem]")}>{fmtClock(t.left)}</p>
+            <ClockText className={cn("num leading-none font-semibold tracking-tight text-strong", large ? "text-6xl" : "text-[2.6rem]")} />
             <p className="mt-1.5 text-[11px] text-subtle">{t.running ? "Sedang berjalan" : t.active ? "Dijeda" : `${Math.round(t.total / 60)} menit`}</p>
           </div>
         </TimerRing>
