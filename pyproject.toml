@@ -1,2 +1,11 @@
 [tool.vercel]
 entrypoint = "backend.app.main:app"
+
+[project]
+name = "trackademia"
+version = "0.1.0"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    # masukkan semua library lain dari requirements.txt di sini
+]
