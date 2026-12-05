@@ -17,7 +17,11 @@ from .schemas import UserOut
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(engine)
     ensure_columns(engine)
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        settings.upload_dir = type(settings.upload_dir)("/tmp/uploads")
+        settings.upload_dir.mkdir(parents=True, exist_ok=True)
     yield
 
 
