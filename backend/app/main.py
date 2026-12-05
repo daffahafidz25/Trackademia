@@ -20,8 +20,7 @@ async def lifespan(_app: FastAPI):
     try:
         settings.upload_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        settings.upload_dir = type(settings.upload_dir)("/tmp/uploads")
-        settings.upload_dir.mkdir(parents=True, exist_ok=True)
+        pass
     yield
 
 
