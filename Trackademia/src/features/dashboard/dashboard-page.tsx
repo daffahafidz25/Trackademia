@@ -12,7 +12,7 @@ import { useCourses } from "@/components/shared/courses"
 import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CountUp, Stat } from "@/components/shared/stat"
-import { useSemester, useUser } from "@/components/shared/user"
+import { firstName, useSemester, useUser } from "@/components/shared/user"
 import { cn } from "@/lib/utils"
 import { LEVELS, fmtDeadline, isDone, progress, timeLeft, type Notif } from "@/features/tasks/data"
 import { LevelChip, ProgressBar } from "@/features/tasks/task-drawer"
@@ -54,14 +54,14 @@ export function DashboardPage() {
   const maxBar = Math.max(1, none, ...perCourse.map((x) => x.n))
   const ratio = sum.doneRatio / 100
   const unread = notif.unread
-  const first = user.name.split(" ")[0]
+  const first = firstName(user)
 
   return (
     <>
       <Topbar crumbs={["Academic Tracker", sem.label, "Dashboard"]} search="Cari…" />
       <PageHeader
         eyebrow={sem.eyebrow}
-        title={`Halo, ${first}`}
+        title={first ? `Halo, ${first}` : "Halo"}
         accent="siap produktif?"
         subtitle={
           <span>

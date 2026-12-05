@@ -7,7 +7,7 @@ import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CatalogProvider, useCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { useSemester, useUser } from "@/components/shared/user"
+import { firstName, useSemester, useUser } from "@/components/shared/user"
 import { useGoogle } from "@/components/shared/google"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
@@ -234,7 +234,8 @@ function MyFile() {
         accent="rapi otomatis."
         subtitle={
           <>
-            Hai {user.name.split(" ")[0]} · <span className="num">{files.length} file</span> · {driveConnected ? "tersinkron dengan Google Drive" : "Google Drive belum terhubung"}
+            {firstName(user) ? `Hai ${firstName(user)} · ` : ""}
+            <span className="num">{files.length} file</span> · {driveConnected ? "tersinkron dengan Google Drive" : "Google Drive belum terhubung"}
           </>
         }
         actions={

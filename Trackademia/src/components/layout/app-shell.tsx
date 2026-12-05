@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
+import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
 import {
   CalendarDays,
   FolderOpen,
@@ -29,7 +29,7 @@ import { NotificationsProvider } from "@/features/notifications/notifications"
 import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
-import { UserProvider, useUser } from "@/components/shared/user"
+import { UserProvider, firstName, useUser } from "@/components/shared/user"
 import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
@@ -86,7 +86,16 @@ function AppIntro() {
       <motion.div className="relative flex flex-col items-center gap-5" animate={phase === "exit" ? { scale: 0.9, opacity: 0 } : {}} transition={{ duration: 0.4 }}>
         <LogoMark draw className="size-14" />
         <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, ease: EASE }} className="text-lg font-bold tracking-tight text-strong">
-          Halo, {user.name.split(" ")[0]} <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang lagi.</span>
+          Halo
+          {/* the name fades in once the SSO account has loaded — never a placeholder name */}
+          <AnimatePresence>
+            {firstName(user) && (
+              <motion.span key="name" initial={{ opacity: 0, filter: "blur(6px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} transition={{ duration: 0.4, ease: EASE }}>
+                , {firstName(user)}
+              </motion.span>
+            )}
+          </AnimatePresence>{" "}
+          <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang{firstName(user) ? " lagi" : ""}.</span>
         </motion.p>
         <div className="w-56">
           <div className="h-[3px] overflow-hidden rounded-full bg-line">

@@ -39,14 +39,20 @@ const DEMO: User = toUser({
   periodLabel: "Gasal 2026/2027",
 })
 
+/** Sementara /api/auth/me belum menjawab: kosong (jangan pernah menampilkan nama akun demo ke user asli). */
+const PENDING: User = { ...toUser({ ...DEMO, name: "", handle: null, major: "", bio: "", angkatan: null, semesterLabel: "", periodLabel: "" }), initials: "" }
+
+/** Nama depan untuk sapaan ("Halo, Fada"); kosong selama akun masih dimuat. */
+export const firstName = (u: Pick<User, "name">) => u.name.split(" ")[0] ?? ""
+
 type Ctx = { user: User; loaded: boolean; setUser: (u: ApiUser) => void; logout: () => Promise<void> }
 const UserCtx = createContext<Ctx>({ user: DEMO, loaded: true, setUser: () => {}, logout: async () => {} })
 export const useUser = () => useContext(UserCtx)
 
 /** Semester berjalan user — dihitung dari angkatan di profil (mulai Juli tahun angkatan, 6 bulan per semester). */
 export function useSemester() {
-  const { user } = useUser()
-  const label = user.semesterLabel || "Semester 1"
+  const { user, loaded } = useUser()
+  const label = user.semesterLabel || (loaded ? "Semester 1" : "")
   return { label, period: user.periodLabel, eyebrow: user.periodLabel ? `${label} · ${user.periodLabel}` : label }
 }
 
@@ -57,7 +63,7 @@ export function useSemester() {
  * - backend mati -> tetap pakai akun demo (mode offline)
  */
 export function UserProvider({ children }: { children: ReactNode }) {
-  const [user, setUserState] = useState<User>(DEMO)
+  const [user, setUserState] = useState<User>(PENDING)
   const [loaded, setLoaded] = useState(false)
   const router = useRouter()
   const pathname = usePathname()
@@ -73,7 +79,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
       .catch((e) => {
         if (cancelled) return
         if (e instanceof ApiError && e.status === 401) window.location.assign(ssoLoginUrl(window.location.pathname))
-        else setLoaded(true) // offline -> akun demo
+        else {
+          setUserState(DEMO) // offline -> akun demo
+          setLoaded(true)
+        }
       })
     return () => {
       cancelled = true

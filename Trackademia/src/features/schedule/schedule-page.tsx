@@ -7,7 +7,7 @@ import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { useSemester, useUser } from "@/components/shared/user"
+import { firstName, useSemester, useUser } from "@/components/shared/user"
 import { useBackend } from "@/components/shared/backend"
 import { useGoogle } from "@/components/shared/google"
 import { useScheduleStats } from "./use-stats"
@@ -246,7 +246,7 @@ function Schedule() {
         accent="tanpa bentrok."
         subtitle={
           <>
-            Hai {user.name.split(" ")[0]} ·{" "}
+            {firstName(user) ? `Hai ${firstName(user)} · ` : ""}
             {stats.count ? (
               <span className="num">
                 {stats.count} pertemuan/minggu · {stats.sks} SKS
