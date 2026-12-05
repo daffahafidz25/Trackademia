@@ -22,6 +22,7 @@ import { DEFAULT_FILTERS, FileResults, Toolbar, applyFilters, type Filters } fro
 import { PreviewDrawer, PreviewPanel } from "./preview"
 import { UploadDrawer, type UploadFn } from "./upload-drawer"
 import { prettyName } from "./file-visuals"
+import { useFileStats } from "./use-stats"
 
 const isWide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches
 
@@ -83,7 +84,7 @@ function MyFile() {
   const explorerRef = useRef<HTMLDivElement>(null)
 
   const set = useCallback((p: Partial<Filters>) => setFilters((f) => ({ ...f, ...p })), [])
-  const { subjects, subjectOf } = useCatalog()
+  const { subjectOf } = useCatalog()
   const list = useMemo(() => applyFilters(files, filters, subjectOf), [files, filters, subjectOf])
   const current = files.find((f) => f.id === selected) ?? files[0] ?? null
 
@@ -210,12 +211,16 @@ function MyFile() {
     toast({ tone: "info", title: label, desc: "Aksi demo — tersambung ke Google Drive API di versi penuh." })
   }
 
+  // stat cards come from the backend (app/routers/files.py); filtering & sorting the list stays here
+  const fileStats = useFileStats(files)
   const stats = {
-    total: files.length,
-    fromTask: files.filter((f) => f.source.kind === "tugas").length,
-    sizeGb: files.reduce((a, f) => a + f.sizeKb, 0) / 1024 / 1024 + 1.71,
-    week: files.filter((f) => f.recent ?? f.ts >= 85).length,
+    total: fileStats.total,
+    fromTask: fileStats.fromTask,
+    sizeGb: fileStats.sizeKb / 1024 / 1024,
+    week: fileStats.addedWeek,
   }
+  const perWeekday = fileStats.addedPerDay
+  const peakWeekday = Math.max(1, ...perWeekday)
   const recentSync = files.filter((f) => f.source.kind === "tugas").sort((a, b) => b.ts - a.ts).slice(0, 2)
 
   return (
@@ -298,9 +303,9 @@ function MyFile() {
                     <CountUp to={stats.total} />
                   </Stat>
                   <div className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
-                    {subjects.map((s) => {
-                      const n = files.filter((f) => f.subject === s.key).length
-                      return n ? <motion.span key={s.key} layout title={`${s.name}: ${n}`} style={{ flex: n, background: s.color }} /> : null
+                    {fileStats.perCourse.map(({ key, count }) => {
+                      const s = subjectOf(key)
+                      return <motion.span key={key} layout title={`${s.name}: ${count}`} style={{ flex: count, background: s.color }} />
                     })}
                   </div>
                   <p className="mt-2 text-[11px] text-subtle">Distribusi per mata kuliah</p>
@@ -343,8 +348,17 @@ function MyFile() {
                     <CountUp to={stats.week} />
                   </Stat>
                   <div className="mt-3 flex h-10 items-end gap-1">
-                    {[3, 5, 2, 6, 4, 7, Math.max(2, stats.week - 4)].map((h, i) => (
-                      <motion.span key={i} className="flex-1 rounded-t-[4px] bg-[linear-gradient(180deg,var(--mk-violet),color-mix(in_oklab,var(--mk-violet)_40%,transparent))]" initial={{ height: 0 }} whileInView={{ height: `${(h / 8) * 100}%` }} viewport={{ once: true }} transition={{ delay: 0.2 + i * 0.05, duration: 0.6, ease: EASE }} style={{ opacity: i === 6 ? 1 : 0.5 }} />
+                    {perWeekday.map((h, i) => (
+                      <motion.span
+                        key={i}
+                        title={`${["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"][i]}: ${h} file`}
+                        className="flex-1 rounded-t-[4px] bg-[linear-gradient(180deg,var(--mk-violet),color-mix(in_oklab,var(--mk-violet)_40%,transparent))]"
+                        initial={{ height: 0 }}
+                        whileInView={{ height: `${Math.max(6, (h / peakWeekday) * 100)}%` }}
+                        viewport={{ once: true }}
+                        transition={{ delay: 0.2 + i * 0.05, duration: 0.6, ease: EASE }}
+                        style={{ opacity: h === peakWeekday && h > 0 ? 1 : 0.5 }}
+                      />
                     ))}
                   </div>
                   <p className="mt-1.5 flex justify-between text-[10px] text-subtle">

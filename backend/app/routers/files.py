@@ -3,6 +3,7 @@
 import mimetypes
 import re
 import uuid
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -16,7 +17,7 @@ from ..deps import DB, CurrentUser, course_by_key
 from ..google import client_for
 from ..google import drive as gdrive
 from ..models import Course, DocType, FileItem, User, aware
-from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource
+from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource, Model
 
 router = APIRouter(prefix="/api/files", tags=["my file"])
 
@@ -138,6 +139,57 @@ def remove_file(db: DB, user: User, f: FileItem) -> None:
         Path(f.storage_path).unlink(missing_ok=True)
     db.delete(f)
     db.commit()
+
+
+class CourseCount(Model):
+    key: str
+    count: int
+
+
+class FileStats(Model):
+    """Numbers on the My File stat cards."""
+
+    total: int
+    #: files per course (for the distribution bar), in catalogue order
+    per_course: list[CourseCount]
+    #: total size of everything stored by Trackademia
+    size_kb: int
+    #: files that came in as task attachments
+    from_task: int
+    #: added this week (Senin–Minggu, WIB) and per weekday
+    added_week: int
+    added_per_day: list[int]
+
+
+WIB = timezone(timedelta(hours=7))
+
+
+def file_stats(files: list[FileItem], courses: list[Course], now: datetime) -> FileStats:
+    local = now.astimezone(WIB)
+    monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    per_day = [0] * 7
+    for f in files:
+        created = aware(f.created_at).astimezone(WIB)
+        if monday <= created < monday + timedelta(days=7):
+            per_day[created.weekday()] += 1
+    counts = {c.key: 0 for c in courses}
+    for f in files:
+        counts[f.course.key] = counts.get(f.course.key, 0) + 1
+    return FileStats(
+        total=len(files),
+        per_course=[CourseCount(key=k, count=n) for k, n in counts.items() if n],
+        size_kb=sum(f.size_kb for f in files),
+        from_task=sum(1 for f in files if f.source_kind == "tugas"),
+        added_week=sum(per_day),
+        added_per_day=per_day,
+    )
+
+
+@router.get("/stats", response_model=FileStats, name="Statistik My File")
+def stats(db: DB, user: CurrentUser):
+    files = list(db.scalars(select(FileItem).where(FileItem.user_id == user.id)).unique())
+    courses = list(db.scalars(select(Course).where(Course.user_id == user.id).order_by(Course.position, Course.id)))
+    return file_stats(files, courses, datetime.now(UTC))
 
 
 @router.get("", response_model=list[FileOut])
