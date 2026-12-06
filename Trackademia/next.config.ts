@@ -11,12 +11,16 @@ const apiProxyTarget = process.env.API_PROXY_TARGET?.replace(/\/$/, "")
 const nextConfig: NextConfig = {
   async rewrites() {
     if (!apiProxyTarget) return []
-    // /admin (Django Admin) + its CSS/JS under /static share the same first-party session cookie as /api
-    return ["/api/:path*", "/admin", "/admin/:path*", "/static/:path*"].map((source) => ({
+    // /admin (Django Admin) + its CSS/JS under /static share the same first-party session cookie as /api.
+    // Django URLs end in "/", so the "…/" rules come first and keep the slash (see skipTrailingSlashRedirect).
+    return ["/admin/:path*/", "/admin/:path*", "/admin", "/api/:path*", "/static/:path*"].map((source) => ({
       source,
       destination: `${apiProxyTarget}${source}`,
     }))
   },
+  // Next normally strips a trailing "/" with a 308, but Django (/admin/login/) adds it back → endless redirects.
+  // Pages of the app itself don't use trailing slashes, so turning the redirect off changes nothing for them.
+  skipTrailingSlashRedirect: true,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
