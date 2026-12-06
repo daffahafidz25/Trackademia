@@ -1,5 +1,6 @@
 """Jadwal Kuliah bodies."""
 
+from datetime import date as Date
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -18,6 +19,8 @@ class SessionOut(Model):
     #: name + color of a kegiatan (None for a class)
     title: str | None = None
     tone: Tone | None = None
+    #: tanggal kegiatan sekali; None = berulang tiap minggu (kuliah, atau kegiatan mingguan)
+    date: Date | None = None
     type: str
     day: int
     start: int
@@ -37,6 +40,8 @@ class SessionIn(Model):
     subject: str | None = None
     title: opt_text(60) = None
     tone: Tone | None = None
+    #: kegiatan: the one date it happens on (`day` is then taken from it); None = kegiatan berulang tiap minggu
+    date: Date | None = None
     type: str = "Kuliah"
     day: Day
     start: Minute
@@ -54,8 +59,10 @@ class SessionIn(Model):
         if self.end <= self.start:
             raise ValueError("Jam selesai harus setelah jam mulai.")
         if self.subject:
-            self.title = self.tone = None
+            self.title = self.tone = self.date = None
         else:
+            if self.date is not None:  # sekali, on its date; without one it repeats every week on `day`
+                self.day = self.date.weekday()
             self.subject = None
             self.title = clean(self.title or "")
             if not self.title:
@@ -70,6 +77,7 @@ class SessionPatch(Model):
     subject: str | None = None
     title: Annotated[str | None, Field(min_length=1, max_length=60)] = None
     tone: Tone | None = None
+    date: Date | None = None
     type: str | None = None
     day: Day | None = None
     start: Minute | None = None

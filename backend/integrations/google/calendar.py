@@ -54,6 +54,8 @@ def semester_until_utc(last: date | None = None) -> datetime:
 def event_body(s: ClassSession) -> dict:
     c = s.course
     first, last = s.user.semester_dates
+    if s.date:
+        first = s.date  # first_weekday(date, its own weekday) == date
     details = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x) if c else ""
     return {
         "summary": s.summary,
@@ -61,7 +63,8 @@ def event_body(s: ClassSession) -> dict:
         "description": "\n".join(x for x in (details, s.note, "Dikelola Trackademia — ubah jam di sini, Trackademia ikut menyesuaikan.") if x),
         "start": {"dateTime": _local(first, s.day, s.start), "timeZone": TZ_NAME},
         "end": {"dateTime": _local(first, s.day, s.end), "timeZone": TZ_NAME},
-        "recurrence": [f"RRULE:FREQ=WEEKLY;UNTIL={semester_until_utc(last):%Y%m%dT%H%M%SZ}"],
+        # kuliah repeats weekly over the masa perkuliahan; a kegiatan is a single event on its date
+        "recurrence": [] if s.date else [f"RRULE:FREQ=WEEKLY;UNTIL={semester_until_utc(last):%Y%m%dT%H%M%SZ}"],
         "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": s.reminder}] if s.reminder else []},
         "colorId": TONE_COLOR.get(s.color, "9"),
         "extendedProperties": {"private": {"trackademiaSessionId": s.id}},
@@ -184,9 +187,10 @@ def pull(g: GoogleClient, acct: GoogleAccount) -> dict:
             skipped += 1  # lewat tengah malam — tidak didukung jadwal mingguan
             continue
         room = (ev.get("location") or s.room).strip()[:120] or s.room
-        if (s.day, s.start, s.end, s.room) != (day, new_start, new_end, room):
-            s.day, s.start, s.end, s.room = day, new_start, new_end, room
-            s.save(update_fields=["day", "start", "end", "room"])
+        new_date = start.date() if s.date else None  # a one-off kegiatan moved to another day in Google moves its date
+        if (s.day, s.start, s.end, s.room, s.date) != (day, new_start, new_end, room, new_date):
+            s.day, s.start, s.end, s.room, s.date = day, new_start, new_end, room, new_date
+            s.save(update_fields=["day", "start", "end", "room", "date"])
             updated += 1
 
     task_updated = 0

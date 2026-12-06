@@ -7,6 +7,7 @@ from ninja.errors import HttpError
 
 from accounts.models import User
 from core.academic import first_weekday, semester_range
+from core.timeutil import WIB, utcnow
 from integrations.google import calendar as gcal
 from integrations.google import client_for
 from integrations.google.client import GoogleError
@@ -18,7 +19,7 @@ TZ_OFFSET_HOURS = 7  # WIB
 
 
 def to_out(s: ClassSession) -> SessionOut:
-    return SessionOut(id=s.id, subject=s.course.key if s.course else None, title=(s.title or None) if s.is_event else None, tone=s.color if s.is_event else None, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced, gcal_linked=bool(s.gcal_event_id))
+    return SessionOut(id=s.id, subject=s.course.key if s.course else None, title=(s.title or None) if s.is_event else None, tone=s.color if s.is_event else None, date=s.date if s.is_event else None, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced, gcal_linked=bool(s.gcal_event_id))
 
 
 def sessions_of(user: User) -> list[ClassSession]:
@@ -52,12 +53,13 @@ def clash_pairs(items: list[ClassSession]) -> list[tuple[ClassSession, ClassSess
     return [(a, b) for i, a in enumerate(items) for b in items[i + 1 :] if ClassSession.overlaps(a, b)]
 
 
-def schedule_stats(items: list[ClassSession]) -> ScheduleStats:
-    """Kuliah numbers (SKS, pertemuan, jam) count classes only; kegiatan are counted apart. Clashes count both —
-    a rapat on top of a lecture is still a clash."""
-    every = items
-    events = [s for s in items if s.course is None]
+def schedule_stats(items: list[ClassSession], today: date | None = None) -> ScheduleStats:
+    """Kuliah numbers (SKS, pertemuan, jam) count classes only. One-off kegiatan count only while upcoming; weekly ones always
+    (`events`, sync, clashes) — a rapat on top of a lecture is still a clash."""
+    today = today or utcnow().astimezone(WIB).date()
+    events = [s for s in items if s.course is None and (s.date is None or s.date >= today)]
     items = [s for s in items if s.course is not None]
+    every = items + events
     seen: dict[str, int] = {}
     for s in items:
         seen.setdefault(s.course.key, s.course.sks or 0)
@@ -95,7 +97,7 @@ def build_ics(items: list[ClassSession], now: datetime | None = None, semester: 
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Trackademia//Jadwal Kuliah//ID", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Jadwal Kuliah — Trackademia", "X-WR-TIMEZONE:Asia/Jakarta"]
     for s in items:
         c = s.course
-        first = first_weekday(start, s.day)
+        first = s.date or first_weekday(start, s.day)
         details = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x) if c else ""
         desc = "\n".join(x for x in (details, s.note) if x)
         lines += [
@@ -104,7 +106,10 @@ def build_ics(items: list[ClassSession], now: datetime | None = None, semester: 
             f"DTSTAMP:{dtstamp}",
             f"DTSTART;TZID=Asia/Jakarta:{_stamp(first, s.start)}",
             f"DTEND;TZID=Asia/Jakarta:{_stamp(first, s.end)}",
-            f"RRULE:FREQ=WEEKLY;UNTIL={until_utc:%Y%m%dT%H%M%SZ}",
+        ]
+        if not s.date:  # kuliah & kegiatan mingguan repeat weekly over the masa perkuliahan; a dated kegiatan happens once
+            lines.append(f"RRULE:FREQ=WEEKLY;UNTIL={until_utc:%Y%m%dT%H%M%SZ}")
+        lines += [
             f"SUMMARY:{ics_escape(s.summary)}",
             f"LOCATION:{ics_escape(s.room)}",
             f"DESCRIPTION:{ics_escape(desc)}",

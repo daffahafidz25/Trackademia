@@ -270,16 +270,18 @@ def test_deadline_create_move_update_delete(client, google):
 
 def test_event_without_matkul_goes_to_calendar(client, google):
     connect(client, "calendar")
-    e = client.post("/api/sessions", json={"title": "Rapat BEM", "tone": "violet", "day": 1, "start": 1140, "end": 1200, "room": "Sekre", "reminder": 10}).json()
+    e = client.post("/api/sessions", json={"title": "Rapat BEM", "tone": "violet", "date": "2030-01-08", "day": 1, "start": 1140, "end": 1200, "room": "Sekre", "reminder": 10}).json()
     ev = next(x for x in google.events.values() if x["extendedProperties"]["private"].get("trackademiaSessionId") == e["id"])
     assert ev["summary"] == "Rapat BEM" and ev["colorId"] == "3" and ev["location"] == "Sekre"
+    # once, on its date — no weekly recurrence
+    assert ev["start"]["dateTime"] == "2030-01-08T19:00:00" and ev["recurrence"] == []
     client.patch(f"/api/sessions/{e['id']}", json={"title": "Rapat Besar BEM"})
     assert google.events[ev["id"]]["summary"] == "Rapat Besar BEM"
 
 
 def test_semester_dates_move_the_recurring_events(client, google):
     connect(client, "calendar")
-    e = client.post("/api/sessions", json={"title": "Les Piano", "tone": "teal", "day": 6, "start": 540, "end": 600, "room": "Rumah", "reminder": 0}).json()
+    e = client.post("/api/sessions", json={"subject": "kalkulus", "type": "Kuliah", "day": 6, "start": 540, "end": 600, "room": "Rumah", "reminder": 0}).json()
     ev = next(x for x in google.events.values() if x["extendedProperties"]["private"].get("trackademiaSessionId") == e["id"])
     client.put("/api/profile/semester", json={"start": "2027-02-03", "end": "2027-06-04"})
     ev = google.events[ev["id"]]

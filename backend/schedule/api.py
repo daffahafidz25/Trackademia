@@ -84,9 +84,15 @@ def update_session(request: HttpRequest, sid: str, body: SessionPatch):
         if data.get("subject") or "type" in data:
             raise HttpError(422, "Ubah kegiatan jadi kuliah lewat form Ubah jadwal.")
         data.pop("subject", None)
+        if data.get("date"):  # sekali: the date decides the day
+            data["day"] = data["date"].weekday()
+        elif "day" in data and "date" not in data and s.date:
+            raise HttpError(422, "Ubah tanggal kegiatan, bukan harinya.")
+        # date: None = jadikan kegiatan berulang tiap minggu (on `day`)
     else:
-        if "title" in data or "tone" in data:
-            raise HttpError(422, "Nama & warna hanya untuk kegiatan; jadwal kuliah memakai mata kuliahnya.")
+        if "title" in data or "tone" in data or data.get("date"):
+            raise HttpError(422, "Nama, warna & tanggal hanya untuk kegiatan; jadwal kuliah berulang tiap minggu.")
+        data.pop("date", None)
         if "subject" in data:
             if not data["subject"]:
                 raise HttpError(422, "Ubah kuliah jadi kegiatan lewat form Ubah jadwal.")

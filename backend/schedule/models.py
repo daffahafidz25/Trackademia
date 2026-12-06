@@ -26,6 +26,8 @@ class ClassSession(models.Model):
     course = models.ForeignKey("catalog.Course", on_delete=models.PROTECT, null=True, blank=True, related_name="sessions", verbose_name="mata kuliah")
     title = models.CharField("nama kegiatan", max_length=60, blank=True, default="")
     tone = models.CharField("warna kegiatan", max_length=16, null=True, blank=True, choices=TONE_CHOICES)
+    #: a kegiatan happens once, on this date (`day` = its weekday); a kuliah has none and repeats every week
+    date = models.DateField("tanggal kegiatan", null=True, blank=True)
     #: name of a ClassType of the same user, or EVENT_TYPE for a non-class slot
     type = models.CharField("jenis", max_length=64)
     #: 0 = Senin … 5 = Sabtu
@@ -81,4 +83,8 @@ class ClassSession(models.Model):
         return f"{hhmm(self.start)}–{hhmm(self.end)}"
 
     def overlaps(self, other: "ClassSession") -> bool:
+        # two kegiatan on different dates never meet, even on the same weekday
+        a, b = getattr(self, "date", None), getattr(other, "date", None)
+        if a and b and a != b:
+            return False
         return self.day == other.day and self.start < other.end and other.start < self.end

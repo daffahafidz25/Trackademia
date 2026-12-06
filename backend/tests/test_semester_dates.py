@@ -4,7 +4,7 @@ from datetime import date
 
 from django.conf import settings
 
-SUNDAY = {"title": "Les Piano", "tone": "teal", "day": 6, "start": 540, "end": 600, "room": "Rumah"}
+SUNDAY = {"subject": "kalkulus", "type": "Tutorial", "day": 6, "start": 540, "end": 600, "room": "Rumah"}  # a Sunday kuliah
 
 
 def test_default_dates_come_from_env(client):
