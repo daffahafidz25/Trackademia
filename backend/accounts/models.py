@@ -43,8 +43,17 @@ class User(AbstractBaseUser, PermissionsMixin):
     angkatan = models.IntegerField(null=True, blank=True)
 
     # ── Django auth (only staff use a password, to open /admin) ──
-    is_staff = models.BooleanField("staf (boleh buka admin)", default=False)
-    is_active = models.BooleanField("aktif", default=True)
+    # db_default: the database itself fills these in, so rows inserted without them (e.g. by the old FastAPI
+    # backend while a deploy is rolling out) are still valid — "" is not a usable password, so no password login.
+    password = models.CharField("password", max_length=128, db_default="")
+    is_staff = models.BooleanField("staf (boleh buka admin)", default=False, db_default=False)
+    is_active = models.BooleanField("aktif", default=True, db_default=True)
+    is_superuser = models.BooleanField(
+        "superuser",
+        default=False,
+        db_default=False,
+        help_text="Punya semua izin tanpa perlu diberikan satu per satu.",
+    )
 
     objects = UserManager()
 

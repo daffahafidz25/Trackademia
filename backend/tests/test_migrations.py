@@ -37,6 +37,14 @@ def test_legacy_database_is_adopted_without_data_loss():
     assert u.courses.get().name == "Basis Data"
     assert not MigrationExecutor(connection).migration_plan(MigrationExecutor(connection).loader.graph.leaf_nodes())
 
+    # 3) while Vercel switches over, the OLD backend may still create users on the migrated database:
+    #    its INSERT only knows the legacy columns, so the new auth columns must be filled in by the database
+    with connection.cursor() as cur:
+        cur.execute("INSERT INTO users (username, name, major, created_at, bio) VALUES ('baru.sso', 'User Baru', '', '2026-12-07 00:00:00', '')")
+    baru = User.objects.get(username="baru.sso")
+    assert (baru.is_active, baru.is_staff, baru.is_superuser, baru.password) == (True, False, False, "")
+    assert not baru.check_password("")
+
 
 def test_models_and_migrations_are_in_sync(db):
     from io import StringIO
