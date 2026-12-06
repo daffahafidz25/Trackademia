@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Trackademia — Launch Film v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;700&family=Caveat:wght@500;700&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #F4F8FF; }
+  body { font-family: "Plus Jakarta Sans", sans-serif; color: #0B1530; -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; background: #F4F8FF; }
+  .mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+  .serif { font-family: "Instrument Serif", serif; font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
+  .hand { font-family: "Caveat", cursive; }
+  .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
+  .w { display: inline-block; white-space: nowrap; will-change: transform, opacity, filter; }
+  .wo { display: inline-block; }
+  .pill { display: inline-block; border-radius: 999px; padding: 0 .32em .06em; color: #fff; position: relative; overflow: hidden; }
+  .hl { position: relative; z-index: 0; }
+  .hl::before { content: ""; position: absolute; left: -.08em; right: -.08em; top: .18em; bottom: .02em; background: var(--hl, #FDE68A); z-index: -1; transform: scaleX(var(--hk, 1)); transform-origin: 0 50%; border-radius: .12em; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+/* =====================================================================
+   TRACKADEMIA — launch film v3 (±97 dtk, 1920×1080, 30 fps)
+   Gaya: tipografi kinetik sinkron voice over, plate warna solid, maskot,
+   terowongan kartu 3D, orbit kartu, daftar fitur ber-titik aktif, anotasi
+   tangan, stempel, toggle, counter — dengan warna & font Trackademia.
+   Semua gerak = fungsi dari waktu T → seek(T) deterministik.
+   ===================================================================== */
+const W = 1920, H = 1080, DUR = 97.5;
+const stage = document.getElementById("stage");
+
+/* ---------- util ---------- */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, x) => a + (b - a) * x;
+const P = (t, a, b) => clamp((t - a) / (b - a));
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (u) => ((ax * u + bx) * u + cx) * u, sy = (u) => ((ay * u + by) * u + cy) * u;
+  const dx = (u) => (3 * ax * u + 2 * bx) * u + cx;
+  return (x) => {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let u = x;
+    for (let i = 0; i < 8; i++) { const e = sx(u) - x; const d = dx(u); if (Math.abs(e) < 1e-6 || !d) break; u -= e / d; }
+    return sy(clamp(u));
+  };
+}
+const EASE = bezier(0.22, 1, 0.36, 1);
+const IO = bezier(0.65, 0, 0.35, 1);
+const EIN = (x) => x * x * x;
+const BACK = (x) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const ELASTIC = (x) => x <= 0 ? 0 : x >= 1 ? 1 : Math.pow(2, -9 * x) * Math.sin((x * 10 - 0.75) * (2 * Math.PI) / 3.2) + 1;
+const E = (t, a, d, f = EASE) => f(P(t, a, a + d));
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let r = Math.imul(seed ^ (seed >>> 15), 1 | seed); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+const noise1 = (x, s = 1) => Math.sin(x * 1.3 + s) * 0.5 + Math.sin(x * 2.7 + s * 2.1) * 0.3 + Math.sin(x * 5.1 + s * 3.7) * 0.2;
+function track(keys, f = IO) {
+  return (t) => {
+    if (t <= keys[0][0]) return keys[0].slice(1);
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (t <= b[0]) { const x = f(P(t, a[0], b[0])); return a.slice(1).map((v, j) => typeof v === "number" ? lerp(v, b[j + 1], x) : v); }
+    }
+    return keys[keys.length - 1].slice(1);
+  };
+}
+// lompatan dengan squash & stretch: kembalikan {y, sq}
+function hop(t, t0, h = 60, per = 0.5) {
+  if (t < t0) return { y: 0, sq: 0 };
+  const ph = ((t - t0) / per) % 1;
+  const y = -h * 4 * ph * (1 - ph);
+  const sq = ph < 0.12 ? (1 - ph / 0.12) * 0.22 : ph > 0.9 ? ((ph - 0.9) / 0.1) * 0.18 : -0.08 * Math.sin(ph * Math.PI);
+  return { y, sq };
+}
+function el(tag, css = {}, html = "", parent = null, cls = "") {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  Object.assign(e.style, css);
+  if (html) e.innerHTML = html;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const div = (parent, css, html, cls) => el("div", css, html, parent, cls);
+function svgBox(css = {}, html = "", parent = null) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); Object.assign(s.style, css); if (html) s.innerHTML = html; if (parent) parent.appendChild(s); return s; }
+function S(e, css) { for (const k in css) e.style[k] = css[k]; }
+function fx(e, { o = 1, x = 0, y = 0, s = 1, sx = null, sy = null, r = 0, b = 0, extra = "" } = {}) {
+  e.style.opacity = o;
+  const sc = sx !== null || sy !== null ? `scale(${sx ?? s},${sy ?? s})` : `scale(${s})`;
+  e.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) ${sc} ${extra}`;
+  e.style.filter = b > 0.05 ? `blur(${b}px)` : "none";
+}
+const abs = (css = {}) => Object.assign({ position: "absolute" }, css);
+
+/* ---------- warna Trackademia ---------- */
+const C = {
+  canvas: "#F4F8FF", ink: "#0B1530", body: "#3A4A6B", subtle: "#8A97B5", line: "#DCE6F7", navy: "#0B1530", night: "#040711",
+  cobalt: "#2563EB", blue: "#3B82F6", sky: "#38BDF8", glow: "#60A5FA", indigo: "#4F46E5", violet: "#7C3AED", skyp: "#0284C7",
+  teal: "#0D9488", emerald: "#10B981", amber: "#F59E0B", rose: "#E11D48", roseL: "#FB7185",
+};
+const PAL = [C.cobalt, C.indigo, C.violet, C.skyp, C.teal, C.emerald, C.amber, C.rose];
+const TINT = { amber: "#FDE68A", rose: "#FECDD3", sky: "#BAE6FD", emerald: "#A7F3D0", violet: "#DDD6FE", cobalt: "#BFDBFE", teal: "#99F6E4", indigo: "#C7D2FE" };
+const IRI = "radial-gradient(70% 140% at 15% 50%, #38BDF8 0%, transparent 60%), radial-gradient(60% 140% at 85% 40%, #7C3AED 0%, transparent 62%), radial-gradient(50% 120% at 55% 100%, #60A5FA 0%, transparent 70%), linear-gradient(90deg, #2563EB, #4F46E5)";
+const SHADOW = "0 30px 70px rgba(37,99,235,.18), 0 8px 22px rgba(11,21,48,.10)";
+
+const ic = {
+  check: (s = 22, w = 2.6) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  x: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  bell: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+  list: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11"/><circle cx="5" cy="18" r="1.4"/></svg>`,
+  cal: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  folder: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  file: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>`,
+  timer: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l2 2M9 2h6"/></svg>`,
+  spark: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>`,
+  chat: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
+  grid: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,
+  db: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>`,
+  lock: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
+};
+
+/* ---------- logo ---------- */
+const A_BODY = "M64 216 V40 H128 L229.61 216 H177.61 L156.83 180 H104 V216 Z M104 100 H110.64 L138.35 148 H104 Z";
+function logoSvg(size, idp, body = C.navy, steps = C.cobalt) {
+  const w = size * 222 / 192;
+  return `<svg width="${w}" height="${size}" viewBox="16 32 222 192" style="overflow:visible;display:block">
+    <rect id="${idp}s0" x="24" y="176" width="20.5" height="40" fill="${steps}" style="transform-box:fill-box;transform-origin:50% 100%"/>
+    <rect id="${idp}s1" x="44" y="136" width="20.5" height="80" fill="${steps}" style="transform-box:fill-box;transform-origin:50% 100%"/>
+    <path id="${idp}body" d="${A_BODY}" fill-rule="evenodd" fill="${body}" style="transform-box:fill-box;transform-origin:50% 100%"/></svg>`;
+}
+function wordmarkLetters(parent, px, dark = false) {
+  const box = div(parent, { display: "inline-flex", alignItems: "baseline", fontSize: px + "px", letterSpacing: "-0.035em", lineHeight: "1" });
+  const L = [];
+  [..."Track"].forEach((ch) => L.push(el("span", { fontWeight: "800", color: dark ? "#EAF0FF" : C.ink, display: "inline-block" }, ch, box)));
+  [..."ademia"].forEach((ch) => L.push(el("span", { fontWeight: "500", color: dark ? C.sky : C.cobalt, display: "inline-block" }, ch, box)));
+  box.letters = L;
+  return box;
+}
+
+/* =====================================================================
+   WAKTU VOICE OVER (ElevenLabs) — start = detik video, seg = segmen ucapan
+   (diukur dari file: measure-vo.mjs), teks dipisah "|" per segmen.
+   ===================================================================== */
+const VO = {
+  v01: { t: 0.6, seg: [[0.12, 1.32], [1.76, 3.2]], text: "Every semester, | it starts the same way." },
+  v02: { t: 4.4, seg: [[0.08, 0.9], [1.38, 2.76]], text: "Deadlines, | buried in your notes app." },
+  v03: { t: 7.9, seg: [[0.08, 2.28], [2.68, 4.32]], text: "Reminders on sticky notes, | that somehow disappear." },
+  v04: { t: 12.9, seg: [[0.04, 1.62], [2.0, 3.08], [3.54, 4.7], [5.16, 6.52]], text: "Instructions in one place. | Files in another. | And the real deadline? | Somewhere in the group chat." },
+  v05: { t: 20.2, seg: [[0.04, 1.72], [2.04, 5.04]], text: "Powerful tools exist, | but building your own system takes hours of setup." },
+  v06: { t: 25.9, seg: [[0.04, 3.72]], text: "And your class schedule never quite makes it into your calendar." },
+  v07: { t: 32.6, seg: [[0.18, 3.7]], text: "Staying organized, shouldn't be this complicated." },
+  v08: { t: 37.3, seg: [[0.1, 2.94]], text: "So, what if everything could work together?" },
+  v09: { t: 41.0, seg: [[0.12, 1.08], [1.44, 2.4]], text: "Introducing, | Trackademia." },
+  v10: { t: 44.0, seg: [[0.12, 3.56]], text: "Your academic life, organized in one place." },
+  v11: { t: 48.4, seg: [[0.06, 4.46], [4.7, 6.36]], text: "Every task, subtask, and deadline lives in one clear list, | so you always know where to start." },
+  v12: { t: 55.4, seg: [[0.04, 2.76], [3.08, 6.0]], text: "The dashboard shows what's due and what's late, | and reminders arrive before deadlines slip by." },
+  v13: { t: 62.1, seg: [[0.04, 0.92], [1.2, 4.0], [4.3, 5.66]], text: "Upload once, | tag it by course, and your files stay organized, | even in your Google Drive." },
+  v14: { t: 68.5, seg: [[0.04, 4.74]], text: "Your weekly schedule spots clashes for you, and syncs straight to Google Calendar." },
+  v15: { t: 73.9, seg: [[0.0, 3.48], [3.86, 5.46], [5.94, 9.36]], text: "Just sign in with SSO UI, and you're ready. | No templates. No setup. | Plus a focus timer, and your own Semester Wrapped." },
+  v16: { t: 84.2, seg: [[0.16, 1.68], [2.1, 3.96]], text: "From scattered notes, | to one clear system." },
+  v17: { t: 89.2, seg: [[0.06, 1.26], [1.84, 2.66]], text: "Less chaos. | More control." },
+};
+// waktu tiap kata (absolut) — dibagi proporsional jumlah huruf di dalam segmen
+const VW = {};
+for (const [id, v] of Object.entries(VO)) {
+  const segs = v.text.split("|").map((s) => s.trim().split(/\s+/));
+  VW[id] = segs.map((ws, si) => {
+    const [a, b] = v.seg[si]; const tot = ws.reduce((n, w) => n + w.length + 1, 0); let acc = 0;
+    return ws.map((w) => { const tt = v.t + a + (acc / tot) * (b - a); acc += w.length + 1; return tt; });
+  });
+}
+// kata ke-i .. j dari segmen s (atau semua segmen) — sedikit lebih awal dari ucapan
+const vt = (id, s = null) => (s === null ? VW[id].flat() : VW[id][s]).map((x) => x - 0.06);
+const segT = (id, s) => VO[id].t + VO[id].seg[s][0];
+const segEnd = (id, s) => VO[id].t + VO[id].seg[s][1];
+
+/* =====================================================================
+   KOMPONEN
+   ===================================================================== */
+/* --- teks kinetik: "*kata*" serif aksen · "[kata]" pill gradien · "_kata_" stabilo · "/" baris baru --- */
+function K(parent, spec, css = {}, opt = {}) {
+  const box = div(parent, Object.assign({ position: "absolute", fontWeight: "800", letterSpacing: "-0.045em", lineHeight: "1.02", textAlign: "center", whiteSpace: "nowrap" }, css));
+  const words = [];
+  let line = div(box, { display: "block" });
+  spec.split(/\s+/).filter(Boolean).forEach((tok) => {
+    if (tok === "/") { line = div(box, { display: "block" }); return; }
+    let kind = "n", txt = tok;
+    let m;
+    if ((m = /^\*(.+)\*([.,?!]*)$/.exec(tok))) { kind = "serif"; txt = m[1] + m[2]; }
+    else if ((m = /^\[(.+)\]([.,?!]*)$/.exec(tok))) { kind = "pill"; txt = m[1] + m[2]; }
+    else if ((m = /^_(.+)_([.,?!]*)$/.exec(tok))) { kind = "hl"; txt = m[1] + m[2]; }
+    const outer = el("span", { display: "inline-block", margin: "0 .12em", verticalAlign: "baseline" }, "", line, "wo");
+    const w = el("span", {}, "", outer, "w");
+    if (kind === "serif") { w.className += " serif"; S(w, { color: opt.accent || C.cobalt, fontSize: "1.12em", paddingRight: ".06em" }); w.textContent = txt; }
+    else if (kind === "pill") { w.className += " pill"; S(w, { background: opt.pill || IRI, backgroundSize: "200% 100%" }); w.innerHTML = `<span style="position:relative">${txt}</span>`; }
+    else if (kind === "hl") { w.className += " hl"; w.style.setProperty("--hl", opt.hl || "#FDE68A"); w.textContent = txt; }
+    else w.textContent = txt;
+    w.kind = kind;
+    words.push(w);
+  });
+  box.words = words;
+  return box;
+}
+// animasi masuk per kata. style: pop | rise | drop | blur
+function Kanim(box, t, times, { style = "pop", out = null, outStyle = "up", dur = 0.42 } = {}) {
+  box.words.forEach((w, i) => {
+    const t0 = times[Math.min(i, times.length - 1)];
+    const k = P(t, t0, t0 + dur);
+    let o = clamp(k * 3), x = 0, y = 0, s = 1, r = 0, b = 0;
+    if (style === "pop") { const e = BACK(k); s = lerp(0.4, 1, e); y = (1 - e) * 40; }
+    else if (style === "rise") { const e = EASE(k); y = (1 - e) * 110; b = (1 - e) * 10; o = clamp(k * 2.2); }
+    else if (style === "drop") { const e = ELASTIC(k); y = (1 - e) * -160; r = (1 - EASE(k)) * -8; }
+    else if (style === "blur") { const e = EASE(k); s = lerp(1.25, 1, e); b = (1 - e) * 22; o = clamp(k * 1.6); }
+    if (w.kind === "pill") { const e = EASE(P(t, t0, t0 + 0.55)); w.style.clipPath = `inset(0 ${(1 - e) * 50}% 0 ${(1 - e) * 50}% round 999px)`; w.style.backgroundPosition = `${(t * 18) % 200}% 0`; }
+    if (w.kind === "hl") w.style.setProperty("--hk", EASE(P(t, t0 + 0.15, t0 + 0.55)));
+    if (out !== null) {
+      const q = EIN(P(t, out + i * 0.025, out + i * 0.025 + 0.35));
+      if (outStyle === "up") { y -= q * 90; o *= 1 - q; b += q * 8; }
+      else if (outStyle === "fall") { y += q * q * 700; r += q * (i % 2 ? 25 : -20); }
+      else if (outStyle === "fade") { o *= 1 - q; s *= 1 - q * 0.1; }
+      else if (outStyle === "zoom") { s *= 1 + q * 2; o *= 1 - q; b += q * 20; }
+    }
+    fx(w, { o, x, y, s, r, b });
+  });
+}
+
+/* --- maskot: ubin kobalt bermata (kaki = anak tangga logo) --- */
+function makeMascot(parent, base = 180) {
+  const root = div(parent, abs({ left: "0", top: "0", width: base + "px", height: base + "px", marginLeft: -base / 2 + "px", marginTop: -base + "px", zIndex: 30, pointerEvents: "none", opacity: 0, transformOrigin: "50% 100%" }));
+  const shadow = div(root, abs({ left: "10%", width: "80%", bottom: "-10px", height: "22px", borderRadius: "50%", background: "radial-gradient(closest-side, rgba(11,21,48,.28), transparent)" }));
+  const bodyW = div(root, abs({ inset: "0", transformOrigin: "50% 100%" }));
+  // kaki anak tangga
+  div(bodyW, abs({ left: "22%", bottom: "-8px", width: "16%", height: "16px", borderRadius: "5px", background: C.sky }));
+  div(bodyW, abs({ left: "60%", bottom: "-8px", width: "16%", height: "24px", borderRadius: "5px", background: C.sky }));
+  const body = div(bodyW, abs({ inset: "0", borderRadius: "40%", background: "radial-gradient(circle at 34% 28%, #9CC8FF 0%, #3B82F6 32%, #2563EB 58%, #1D3FA3 100%)",
+    boxShadow: `0 ${base * 0.14}px ${base * 0.28}px rgba(37,99,235,.35), inset ${-base * 0.06}px ${-base * 0.08}px ${base * 0.14}px rgba(11,21,48,.35), inset ${base * 0.05}px ${base * 0.05}px ${base * 0.1}px rgba(255,255,255,.35)` }));
+  div(body, abs({ left: "18%", top: "10%", width: "26%", height: "14%", borderRadius: "50%", background: "rgba(255,255,255,.45)", filter: "blur(3px)", transform: "rotate(-20deg)" }));
+  const eyes = [], pupils = [], happy = [];
+  [0.33, 0.67].forEach((cx) => {
+    const e = div(body, abs({ left: `${cx * 100 - 10}%`, top: "28%", width: "20%", height: "27%", borderRadius: "50%", background: "#fff", overflow: "hidden", transformOrigin: "50% 50%" }));
+    const p = div(e, abs({ left: "25%", top: "28%", width: "52%", height: "44%", borderRadius: "50%", background: C.navy }));
+    div(p, abs({ left: "20%", top: "14%", width: "32%", height: "32%", borderRadius: "50%", background: "#fff" }));
+    const hp = div(body, abs({ left: `${cx * 100 - 10}%`, top: "30%", width: "20%", height: "20%", opacity: 0 }), `<svg viewBox="0 0 20 14" width="100%" height="100%"><path d="M2 12 Q10 0 18 12" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>`);
+    eyes.push(e); pupils.push(p); happy.push(hp);
+  });
+  const cheeks = [0.2, 0.8].map((cx) => div(body, abs({ left: `${cx * 100 - 7}%`, top: "58%", width: "14%", height: "8%", borderRadius: "50%", background: "#93C5FD", opacity: 0.55 })));
+  const mouth = div(body, abs({ left: "40%", top: "62%", width: "20%", height: "12%" }), `<svg viewBox="0 0 20 12" width="100%" height="100%"><path id="mm" d="M3 3 Q10 11 17 3" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`);
+  const sweat = div(root, abs({ right: "4%", top: "6%", width: base * 0.14 + "px", height: base * 0.2 + "px", borderRadius: "50% 50% 50% 50% / 60% 60% 40% 40%", background: "linear-gradient(#E0F2FE,#7DD3FC)", opacity: 0, transform: "rotate(10deg)" }));
+  const bubble = div(root, abs({ right: "-28%", top: "-34%", width: base * 0.42 + "px", height: base * 0.42 + "px", borderRadius: "50%", background: "#fff", boxShadow: SHADOW, display: "grid", placeItems: "center", fontWeight: "800", fontSize: base * 0.26 + "px", color: C.cobalt, opacity: 0 }), "?");
+  const M = { root, used: false };
+  M.show = ({ x, y, s = 1, sq = 0, look = [0, 0], blink = 0, happy: hk = 0, sweat: sw = 0, q = 0, r = 0, o = 1, mouth: mo = 1 }) => {
+    M.used = true;
+    root.style.opacity = o;
+    root.style.transform = `translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`;
+    bodyW.style.transform = `scale(${1 + sq * 0.6},${1 - sq})`;
+    shadow.style.transform = `scale(${1 + sq * 0.5})`;
+    eyes.forEach((e, i) => { e.style.transform = `scaleY(${Math.max(0.08, 1 - blink) * (1 - hk)})`; e.style.opacity = 1 - hk; pupils[i].style.transform = `translate(${look[0] * 28}%, ${look[1] * 30}%)`; happy[i].style.opacity = hk; });
+    mouth.style.opacity = mo;
+    sweat.style.opacity = sw; sweat.style.transform = `rotate(10deg) translateY(${sw * 10}px)`;
+    bubble.style.opacity = q; bubble.style.transform = `scale(${0.5 + 0.5 * q})`;
+  };
+  M.hide = () => { root.style.opacity = 0; };
+  return M;
+}
+// kedip deterministik
+const blinkAt = (t, seed = 0) => { const ph = (t + seed) % 3.1; return ph < 0.12 ? Math.sin(ph / 0.12 * Math.PI) : 0; };
+
+/* --- sticky note --- */
+function sticky(parent, text, tint, css = {}) {
+  return div(parent, Object.assign(abs({ width: "220px", height: "200px", padding: "22px 20px", background: `linear-gradient(160deg, ${tint}, ${tint} 70%, rgba(0,0,0,.06))`, boxShadow: "0 18px 30px rgba(11,21,48,.16), 0 2px 4px rgba(11,21,48,.08)", borderRadius: "6px 6px 22px 6px", fontFamily: "Caveat", fontSize: "40px", fontWeight: "700", lineHeight: "1", color: "#1F2937", transformOrigin: "50% 0" }), css), text);
+}
+/* --- kartu file --- */
+function fileCard(parent, ext, color, name, css = {}) {
+  return div(parent, Object.assign(abs({ width: "300px", height: "120px", borderRadius: "22px", background: "#fff", boxShadow: SHADOW, display: "flex", alignItems: "center", gap: "18px", padding: "0 22px" }), css),
+    `<div style="width:70px;height:84px;border-radius:12px;background:${color};color:#fff;display:grid;place-items:center;font:700 20px 'JetBrains Mono'">${ext}</div><div><div style="font-weight:700;font-size:24px;color:${C.ink}">${name}</div><div style="font-size:18px;color:${C.subtle};margin-top:4px">${ext.toLowerCase()} · ${(name.length * 37) % 900 + 120} KB</div></div>`);
+}
+/* --- elips coretan tangan (SVG) --- */
+function scribble(parent, color = C.amber, width = 7) {
+  const s = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px", overflow: "visible", pointerEvents: "none" }), "", parent);
+  s.setAttribute("viewBox", "0 0 1920 1080");
+  s.innerHTML = `<path fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const p = s.firstChild;
+  s.set = (x1, y1, x2, y2, k, seed = 1) => {
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, rx = (x2 - x1) / 2 + 26, ry = (y2 - y1) / 2 + 20;
+    const pts = []; const r = rng(seed);
+    for (let i = 0; i <= 44; i++) { const a = -2.6 + (i / 44) * Math.PI * 2.15; const j = 1 + (r() - 0.5) * 0.05 + i * 0.0016; pts.push([cx + Math.cos(a) * rx * j, cy + Math.sin(a) * ry * j]); }
+    p.setAttribute("d", "M" + pts.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" L"));
+    const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L * (1 - clamp(k));
+    s.style.opacity = k > 0.001 ? 1 : 0;
+  };
+  return s;
+}
+/* --- stempel --- */
+function stamp(parent, text, color = C.rose, css = {}) {
+  return div(parent, Object.assign(abs({ padding: "10px 26px", border: `6px solid ${color}`, borderRadius: "16px", color, fontWeight: "800", fontSize: "54px", letterSpacing: ".04em", background: "rgba(255,255,255,.92)", whiteSpace: "nowrap", opacity: 0 }), css), text);
+}
+const stampFx = (e, t, t0, rot = -8, x = 0, y = 0) => { const k = P(t, t0, t0 + 0.28); const e2 = EASE(k); fx(e, { o: clamp(k * 4), s: lerp(2.6, 1, e2), r: rot, x, y }); };
+/* --- toggle switch --- */
+function toggle(parent, label, css = {}) {
+  const box = div(parent, Object.assign(abs({ display: "flex", alignItems: "center", gap: "26px", padding: "26px 34px", borderRadius: "999px", background: "#fff", boxShadow: SHADOW, whiteSpace: "nowrap" }), css));
+  el("span", { fontWeight: "700", fontSize: "40px", color: C.ink, letterSpacing: "-0.02em" }, label, box);
+  const tr = div(box, { position: "relative", width: "128px", height: "70px", borderRadius: "999px", background: "#CBD5E1" });
+  const kn = div(tr, abs({ left: "7px", top: "7px", width: "56px", height: "56px", borderRadius: "50%", background: "#fff", boxShadow: "0 4px 10px rgba(11,21,48,.25)" }));
+  box.set = (k) => { tr.style.background = k > 0.5 ? C.cobalt : "#CBD5E1"; tr.style.boxShadow = k > 0.5 ? "0 0 0 8px rgba(37,99,235,.15)" : "none"; kn.style.transform = `translateX(${BACK(clamp(k)) * 58}px)`; };
+  return box;
+}
+/* --- kursor --- */
+const cursorSvg = `<svg width="56" height="56" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#fff" stroke="#0B1530" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+
+/* =====================================================================
+   SCENE ENGINE
+   ===================================================================== */
+const SCENES = [];
+function scene(a, b, bg = C.canvas, z = 0) {
+  const e = div(stage, { background: bg, zIndex: z }, "", "scene");
+  const s = { a, b, el: e, r: () => {} };
+  SCENES.push(s);
+  return s;
+}
+// transisi masuk: lingkaran membesar dari (x, y)
+const wipeIn = (s, t, x = 960, y = 540, d = 0.5, a = s.a) => { const k = E(t, a, d, IO); s.el.style.clipPath = k >= 1 ? "none" : `circle(${k * 2300}px at ${x}px ${y}px)`; };
+const slideIn = (s, t, dir = "up", d = 0.5, a = s.a) => { const k = E(t, a, d, IO); const v = (1 - k) * 100; s.el.style.clipPath = k >= 1 ? "none" : dir === "up" ? `inset(${v}% 0 0 0)` : dir === "left" ? `inset(0 0 0 ${v}%)` : dir === "right" ? `inset(0 ${v}% 0 0)` : `inset(0 0 ${v}% 0)`; };
+</script>

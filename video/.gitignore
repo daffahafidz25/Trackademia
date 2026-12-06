@@ -1,0 +1,7 @@
+node_modules/
+frames/
+.demo-db/
+*.mp4
+*.wav
+.venv-tts/
+tts-voices/

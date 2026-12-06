@@ -210,9 +210,6 @@ FastAPI tetap berlaku (termasuk `postgresql+psycopg://…`).
 Dengan proxy, `/api/*`, `/admin/*`, dan `/static/*` (CSS Admin) diteruskan ke backend (`Trackademia/next.config.ts`),
 jadi cookie login adalah cookie pihak pertama dan Admin bisa dibuka dari domain front-end.
 
-**Alternatif: Render** (`render.yaml` di root): Postgres + disk `/var/data` (upload di disk), gunicorn,
-`migrate --fake-initial` sebagai pre-deploy.
-
 **Layanan luar**
 - **Google Cloud Console** → redirect URI `<BACKEND_URL>/api/google/callback`, origin `FRONTEND_URL`.
 - **SSO UI** → login kembali ke `<BACKEND_URL>/api/auth/callback`.

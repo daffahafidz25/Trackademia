@@ -1,0 +1,1448 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Trackademia — Launch Film v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;700&family=Caveat:wght@500;700&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #F4F8FF; }
+  body { font-family: "Plus Jakarta Sans", sans-serif; color: #0B1530; -webkit-font-smoothing: antialiased; }
+  #stage { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; background: #F4F8FF; }
+  .mono { font-family: "JetBrains Mono", monospace; font-variant-numeric: tabular-nums; }
+  .serif { font-family: "Instrument Serif", serif; font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
+  .hand { font-family: "Caveat", cursive; }
+  .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
+  .w { display: inline-block; white-space: nowrap; will-change: transform, opacity, filter; }
+  .wo { display: inline-block; }
+  .pill { display: inline-block; border-radius: 999px; padding: 0 .32em .06em; color: #fff; position: relative; overflow: hidden; }
+  .hl { position: relative; z-index: 0; }
+  .hl::before { content: ""; position: absolute; left: -.08em; right: -.08em; top: .18em; bottom: .02em; background: var(--hl, #FDE68A); z-index: -1; transform: scaleX(var(--hk, 1)); transform-origin: 0 50%; border-radius: .12em; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+/* =====================================================================
+   TRACKADEMIA — launch film v3 (±97 dtk, 1920×1080, 30 fps)
+   Gaya: tipografi kinetik sinkron voice over, plate warna solid, maskot,
+   terowongan kartu 3D, orbit kartu, daftar fitur ber-titik aktif, anotasi
+   tangan, stempel, toggle, counter — dengan warna & font Trackademia.
+   Semua gerak = fungsi dari waktu T → seek(T) deterministik.
+   ===================================================================== */
+const W = 1920, H = 1080, DUR = 97.5;
+const stage = document.getElementById("stage");
+
+/* ---------- util ---------- */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, x) => a + (b - a) * x;
+const P = (t, a, b) => clamp((t - a) / (b - a));
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = (u) => ((ax * u + bx) * u + cx) * u, sy = (u) => ((ay * u + by) * u + cy) * u;
+  const dx = (u) => (3 * ax * u + 2 * bx) * u + cx;
+  return (x) => {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let u = x;
+    for (let i = 0; i < 8; i++) { const e = sx(u) - x; const d = dx(u); if (Math.abs(e) < 1e-6 || !d) break; u -= e / d; }
+    return sy(clamp(u));
+  };
+}
+const EASE = bezier(0.22, 1, 0.36, 1);
+const IO = bezier(0.65, 0, 0.35, 1);
+const EIN = (x) => x * x * x;
+const BACK = (x) => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const ELASTIC = (x) => x <= 0 ? 0 : x >= 1 ? 1 : Math.pow(2, -9 * x) * Math.sin((x * 10 - 0.75) * (2 * Math.PI) / 3.2) + 1;
+const E = (t, a, d, f = EASE) => f(P(t, a, a + d));
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let r = Math.imul(seed ^ (seed >>> 15), 1 | seed); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+const noise1 = (x, s = 1) => Math.sin(x * 1.3 + s) * 0.5 + Math.sin(x * 2.7 + s * 2.1) * 0.3 + Math.sin(x * 5.1 + s * 3.7) * 0.2;
+function track(keys, f = IO) {
+  return (t) => {
+    if (t <= keys[0][0]) return keys[0].slice(1);
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (t <= b[0]) { const x = f(P(t, a[0], b[0])); return a.slice(1).map((v, j) => typeof v === "number" ? lerp(v, b[j + 1], x) : v); }
+    }
+    return keys[keys.length - 1].slice(1);
+  };
+}
+// lompatan dengan squash & stretch: kembalikan {y, sq}
+function hop(t, t0, h = 60, per = 0.5) {
+  if (t < t0) return { y: 0, sq: 0 };
+  const ph = ((t - t0) / per) % 1;
+  const y = -h * 4 * ph * (1 - ph);
+  const sq = ph < 0.12 ? (1 - ph / 0.12) * 0.22 : ph > 0.9 ? ((ph - 0.9) / 0.1) * 0.18 : -0.08 * Math.sin(ph * Math.PI);
+  return { y, sq };
+}
+function el(tag, css = {}, html = "", parent = null, cls = "") {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  Object.assign(e.style, css);
+  if (html) e.innerHTML = html;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const div = (parent, css, html, cls) => el("div", css, html, parent, cls);
+function svgBox(css = {}, html = "", parent = null) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); Object.assign(s.style, css); if (html) s.innerHTML = html; if (parent) parent.appendChild(s); return s; }
+function S(e, css) { for (const k in css) e.style[k] = css[k]; }
+function fx(e, { o = 1, x = 0, y = 0, s = 1, sx = null, sy = null, r = 0, b = 0, extra = "" } = {}) {
+  e.style.opacity = o;
+  const sc = sx !== null || sy !== null ? `scale(${sx ?? s},${sy ?? s})` : `scale(${s})`;
+  e.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) ${sc} ${extra}`;
+  e.style.filter = b > 0.05 ? `blur(${b}px)` : "none";
+}
+const abs = (css = {}) => Object.assign({ position: "absolute" }, css);
+
+/* ---------- warna Trackademia ---------- */
+const C = {
+  canvas: "#F4F8FF", ink: "#0B1530", body: "#3A4A6B", subtle: "#8A97B5", line: "#DCE6F7", navy: "#0B1530", night: "#040711",
+  cobalt: "#2563EB", blue: "#3B82F6", sky: "#38BDF8", glow: "#60A5FA", indigo: "#4F46E5", violet: "#7C3AED", skyp: "#0284C7",
+  teal: "#0D9488", emerald: "#10B981", amber: "#F59E0B", rose: "#E11D48", roseL: "#FB7185",
+};
+const PAL = [C.cobalt, C.indigo, C.violet, C.skyp, C.teal, C.emerald, C.amber, C.rose];
+const TINT = { amber: "#FDE68A", rose: "#FECDD3", sky: "#BAE6FD", emerald: "#A7F3D0", violet: "#DDD6FE", cobalt: "#BFDBFE", teal: "#99F6E4", indigo: "#C7D2FE" };
+const IRI = "radial-gradient(70% 140% at 15% 50%, #38BDF8 0%, transparent 60%), radial-gradient(60% 140% at 85% 40%, #7C3AED 0%, transparent 62%), radial-gradient(50% 120% at 55% 100%, #60A5FA 0%, transparent 70%), linear-gradient(90deg, #2563EB, #4F46E5)";
+const SHADOW = "0 30px 70px rgba(37,99,235,.18), 0 8px 22px rgba(11,21,48,.10)";
+
+const ic = {
+  check: (s = 22, w = 2.6) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  x: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  bell: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`,
+  list: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 6h11M10 12h11M10 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11"/><circle cx="5" cy="18" r="1.4"/></svg>`,
+  cal: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+  folder: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  file: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>`,
+  timer: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l2 2M9 2h6"/></svg>`,
+  spark: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>`,
+  chat: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
+  grid: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,
+  db: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>`,
+  lock: (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`,
+};
+
+/* ---------- logo ---------- */
+const A_BODY = "M64 216 V40 H128 L229.61 216 H177.61 L156.83 180 H104 V216 Z M104 100 H110.64 L138.35 148 H104 Z";
+function logoSvg(size, idp, body = C.navy, steps = C.cobalt) {
+  const w = size * 222 / 192;
+  return `<svg width="${w}" height="${size}" viewBox="16 32 222 192" style="overflow:visible;display:block">
+    <rect id="${idp}s0" x="24" y="176" width="20.5" height="40" fill="${steps}" style="transform-box:fill-box;transform-origin:50% 100%"/>
+    <rect id="${idp}s1" x="44" y="136" width="20.5" height="80" fill="${steps}" style="transform-box:fill-box;transform-origin:50% 100%"/>
+    <path id="${idp}body" d="${A_BODY}" fill-rule="evenodd" fill="${body}" style="transform-box:fill-box;transform-origin:50% 100%"/></svg>`;
+}
+function wordmarkLetters(parent, px, dark = false) {
+  const box = div(parent, { display: "inline-flex", alignItems: "baseline", fontSize: px + "px", letterSpacing: "-0.035em", lineHeight: "1" });
+  const L = [];
+  [..."Track"].forEach((ch) => L.push(el("span", { fontWeight: "800", color: dark ? "#EAF0FF" : C.ink, display: "inline-block" }, ch, box)));
+  [..."ademia"].forEach((ch) => L.push(el("span", { fontWeight: "500", color: dark ? C.sky : C.cobalt, display: "inline-block" }, ch, box)));
+  box.letters = L;
+  return box;
+}
+
+/* =====================================================================
+   WAKTU VOICE OVER (ElevenLabs) — start = detik video, seg = segmen ucapan
+   (diukur dari file: measure-vo.mjs), teks dipisah "|" per segmen.
+   ===================================================================== */
+const VO = {
+  v01: { t: 0.6, seg: [[0.12, 1.32], [1.76, 3.2]], text: "Every semester, | it starts the same way." },
+  v02: { t: 4.4, seg: [[0.08, 0.9], [1.38, 2.76]], text: "Deadlines, | buried in your notes app." },
+  v03: { t: 7.9, seg: [[0.08, 2.28], [2.68, 4.32]], text: "Reminders on sticky notes, | that somehow disappear." },
+  v04: { t: 12.9, seg: [[0.04, 1.62], [2.0, 3.08], [3.54, 4.7], [5.16, 6.52]], text: "Instructions in one place. | Files in another. | And the real deadline? | Somewhere in the group chat." },
+  v05: { t: 20.2, seg: [[0.04, 1.72], [2.04, 5.04]], text: "Powerful tools exist, | but building your own system takes hours of setup." },
+  v06: { t: 25.9, seg: [[0.04, 3.72]], text: "And your class schedule never quite makes it into your calendar." },
+  v07: { t: 32.6, seg: [[0.18, 3.7]], text: "Staying organized, shouldn't be this complicated." },
+  v08: { t: 37.3, seg: [[0.1, 2.94]], text: "So, what if everything could work together?" },
+  v09: { t: 41.0, seg: [[0.12, 1.08], [1.44, 2.4]], text: "Introducing, | Trackademia." },
+  v10: { t: 44.0, seg: [[0.12, 3.56]], text: "Your academic life, organized in one place." },
+  v11: { t: 48.4, seg: [[0.06, 4.46], [4.7, 6.36]], text: "Every task, subtask, and deadline lives in one clear list, | so you always know where to start." },
+  v12: { t: 55.4, seg: [[0.04, 2.76], [3.08, 6.0]], text: "The dashboard shows what's due and what's late, | and reminders arrive before deadlines slip by." },
+  v13: { t: 62.1, seg: [[0.04, 0.92], [1.2, 4.0], [4.3, 5.66]], text: "Upload once, | tag it by course, and your files stay organized, | even in your Google Drive." },
+  v14: { t: 68.5, seg: [[0.04, 4.74]], text: "Your weekly schedule spots clashes for you, and syncs straight to Google Calendar." },
+  v15: { t: 73.9, seg: [[0.0, 3.48], [3.86, 5.46], [5.94, 9.36]], text: "Just sign in with SSO UI, and you're ready. | No templates. No setup. | Plus a focus timer, and your own Semester Wrapped." },
+  v16: { t: 84.2, seg: [[0.16, 1.68], [2.1, 3.96]], text: "From scattered notes, | to one clear system." },
+  v17: { t: 89.2, seg: [[0.06, 1.26], [1.84, 2.66]], text: "Less chaos. | More control." },
+};
+// waktu tiap kata (absolut) — dibagi proporsional jumlah huruf di dalam segmen
+const VW = {};
+for (const [id, v] of Object.entries(VO)) {
+  const segs = v.text.split("|").map((s) => s.trim().split(/\s+/));
+  VW[id] = segs.map((ws, si) => {
+    const [a, b] = v.seg[si]; const tot = ws.reduce((n, w) => n + w.length + 1, 0); let acc = 0;
+    return ws.map((w) => { const tt = v.t + a + (acc / tot) * (b - a); acc += w.length + 1; return tt; });
+  });
+}
+// kata ke-i .. j dari segmen s (atau semua segmen) — sedikit lebih awal dari ucapan
+const vt = (id, s = null) => (s === null ? VW[id].flat() : VW[id][s]).map((x) => x - 0.06);
+const segT = (id, s) => VO[id].t + VO[id].seg[s][0];
+const segEnd = (id, s) => VO[id].t + VO[id].seg[s][1];
+
+/* =====================================================================
+   KOMPONEN
+   ===================================================================== */
+/* --- teks kinetik: "*kata*" serif aksen · "[kata]" pill gradien · "_kata_" stabilo · "/" baris baru --- */
+function K(parent, spec, css = {}, opt = {}) {
+  const box = div(parent, Object.assign({ position: "absolute", fontWeight: "800", letterSpacing: "-0.045em", lineHeight: "1.02", textAlign: "center", whiteSpace: "nowrap" }, css));
+  const words = [];
+  let line = div(box, { display: "block" });
+  spec.split(/\s+/).filter(Boolean).forEach((tok) => {
+    if (tok === "/") { line = div(box, { display: "block" }); return; }
+    let kind = "n", txt = tok;
+    let m;
+    if ((m = /^\*(.+)\*([.,?!]*)$/.exec(tok))) { kind = "serif"; txt = m[1] + m[2]; }
+    else if ((m = /^\[(.+)\]([.,?!]*)$/.exec(tok))) { kind = "pill"; txt = m[1] + m[2]; }
+    else if ((m = /^_(.+)_([.,?!]*)$/.exec(tok))) { kind = "hl"; txt = m[1] + m[2]; }
+    const outer = el("span", { display: "inline-block", margin: "0 .12em", verticalAlign: "baseline" }, "", line, "wo");
+    const w = el("span", {}, "", outer, "w");
+    if (kind === "serif") { w.className += " serif"; S(w, { color: opt.accent || C.cobalt, fontSize: "1.12em", paddingRight: ".06em" }); w.textContent = txt; }
+    else if (kind === "pill") { w.className += " pill"; S(w, { background: opt.pill || IRI, backgroundSize: "200% 100%" }); w.innerHTML = `<span style="position:relative">${txt}</span>`; }
+    else if (kind === "hl") { w.className += " hl"; w.style.setProperty("--hl", opt.hl || "#FDE68A"); w.textContent = txt; }
+    else w.textContent = txt;
+    w.kind = kind;
+    words.push(w);
+  });
+  box.words = words;
+  return box;
+}
+// animasi masuk per kata. style: pop | rise | drop | blur
+function Kanim(box, t, times, { style = "pop", out = null, outStyle = "up", dur = 0.42 } = {}) {
+  box.words.forEach((w, i) => {
+    const t0 = times[Math.min(i, times.length - 1)];
+    const k = P(t, t0, t0 + dur);
+    let o = clamp(k * 3), x = 0, y = 0, s = 1, r = 0, b = 0;
+    if (style === "pop") { const e = BACK(k); s = lerp(0.4, 1, e); y = (1 - e) * 40; }
+    else if (style === "rise") { const e = EASE(k); y = (1 - e) * 110; b = (1 - e) * 10; o = clamp(k * 2.2); }
+    else if (style === "drop") { const e = ELASTIC(k); y = (1 - e) * -160; r = (1 - EASE(k)) * -8; }
+    else if (style === "blur") { const e = EASE(k); s = lerp(1.25, 1, e); b = (1 - e) * 22; o = clamp(k * 1.6); }
+    if (w.kind === "pill") { const e = EASE(P(t, t0, t0 + 0.55)); w.style.clipPath = `inset(0 ${(1 - e) * 50}% 0 ${(1 - e) * 50}% round 999px)`; w.style.backgroundPosition = `${(t * 18) % 200}% 0`; }
+    if (w.kind === "hl") w.style.setProperty("--hk", EASE(P(t, t0 + 0.15, t0 + 0.55)));
+    if (out !== null) {
+      const q = EIN(P(t, out + i * 0.025, out + i * 0.025 + 0.35));
+      if (outStyle === "up") { y -= q * 90; o *= 1 - q; b += q * 8; }
+      else if (outStyle === "fall") { y += q * q * 700; r += q * (i % 2 ? 25 : -20); }
+      else if (outStyle === "fade") { o *= 1 - q; s *= 1 - q * 0.1; }
+      else if (outStyle === "zoom") { s *= 1 + q * 2; o *= 1 - q; b += q * 20; }
+    }
+    fx(w, { o, x, y, s, r, b });
+  });
+}
+
+/* --- maskot: ubin kobalt bermata (kaki = anak tangga logo) --- */
+function makeMascot(parent, base = 180) {
+  const root = div(parent, abs({ left: "0", top: "0", width: base + "px", height: base + "px", marginLeft: -base / 2 + "px", marginTop: -base + "px", zIndex: 30, pointerEvents: "none", opacity: 0, transformOrigin: "50% 100%" }));
+  const shadow = div(root, abs({ left: "10%", width: "80%", bottom: "-10px", height: "22px", borderRadius: "50%", background: "radial-gradient(closest-side, rgba(11,21,48,.28), transparent)" }));
+  const bodyW = div(root, abs({ inset: "0", transformOrigin: "50% 100%" }));
+  // kaki anak tangga
+  div(bodyW, abs({ left: "22%", bottom: "-8px", width: "16%", height: "16px", borderRadius: "5px", background: C.sky }));
+  div(bodyW, abs({ left: "60%", bottom: "-8px", width: "16%", height: "24px", borderRadius: "5px", background: C.sky }));
+  const body = div(bodyW, abs({ inset: "0", borderRadius: "40%", background: "radial-gradient(circle at 34% 28%, #9CC8FF 0%, #3B82F6 32%, #2563EB 58%, #1D3FA3 100%)",
+    boxShadow: `0 ${base * 0.14}px ${base * 0.28}px rgba(37,99,235,.35), inset ${-base * 0.06}px ${-base * 0.08}px ${base * 0.14}px rgba(11,21,48,.35), inset ${base * 0.05}px ${base * 0.05}px ${base * 0.1}px rgba(255,255,255,.35)` }));
+  div(body, abs({ left: "18%", top: "10%", width: "26%", height: "14%", borderRadius: "50%", background: "rgba(255,255,255,.45)", filter: "blur(3px)", transform: "rotate(-20deg)" }));
+  const eyes = [], pupils = [], happy = [];
+  [0.33, 0.67].forEach((cx) => {
+    const e = div(body, abs({ left: `${cx * 100 - 10}%`, top: "28%", width: "20%", height: "27%", borderRadius: "50%", background: "#fff", overflow: "hidden", transformOrigin: "50% 50%" }));
+    const p = div(e, abs({ left: "25%", top: "28%", width: "52%", height: "44%", borderRadius: "50%", background: C.navy }));
+    div(p, abs({ left: "20%", top: "14%", width: "32%", height: "32%", borderRadius: "50%", background: "#fff" }));
+    const hp = div(body, abs({ left: `${cx * 100 - 10}%`, top: "30%", width: "20%", height: "20%", opacity: 0 }), `<svg viewBox="0 0 20 14" width="100%" height="100%"><path d="M2 12 Q10 0 18 12" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>`);
+    eyes.push(e); pupils.push(p); happy.push(hp);
+  });
+  const cheeks = [0.2, 0.8].map((cx) => div(body, abs({ left: `${cx * 100 - 7}%`, top: "58%", width: "14%", height: "8%", borderRadius: "50%", background: "#93C5FD", opacity: 0.55 })));
+  const mouth = div(body, abs({ left: "40%", top: "62%", width: "20%", height: "12%" }), `<svg viewBox="0 0 20 12" width="100%" height="100%"><path id="mm" d="M3 3 Q10 11 17 3" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`);
+  const sweat = div(root, abs({ right: "4%", top: "6%", width: base * 0.14 + "px", height: base * 0.2 + "px", borderRadius: "50% 50% 50% 50% / 60% 60% 40% 40%", background: "linear-gradient(#E0F2FE,#7DD3FC)", opacity: 0, transform: "rotate(10deg)" }));
+  const bubble = div(root, abs({ right: "-28%", top: "-34%", width: base * 0.42 + "px", height: base * 0.42 + "px", borderRadius: "50%", background: "#fff", boxShadow: SHADOW, display: "grid", placeItems: "center", fontWeight: "800", fontSize: base * 0.26 + "px", color: C.cobalt, opacity: 0 }), "?");
+  const M = { root, used: false };
+  M.show = ({ x, y, s = 1, sq = 0, look = [0, 0], blink = 0, happy: hk = 0, sweat: sw = 0, q = 0, r = 0, o = 1, mouth: mo = 1 }) => {
+    M.used = true;
+    root.style.opacity = o;
+    root.style.transform = `translate(${x}px,${y}px) scale(${s}) rotate(${r}deg)`;
+    bodyW.style.transform = `scale(${1 + sq * 0.6},${1 - sq})`;
+    shadow.style.transform = `scale(${1 + sq * 0.5})`;
+    eyes.forEach((e, i) => { e.style.transform = `scaleY(${Math.max(0.08, 1 - blink) * (1 - hk)})`; e.style.opacity = 1 - hk; pupils[i].style.transform = `translate(${look[0] * 28}%, ${look[1] * 30}%)`; happy[i].style.opacity = hk; });
+    mouth.style.opacity = mo;
+    sweat.style.opacity = sw; sweat.style.transform = `rotate(10deg) translateY(${sw * 10}px)`;
+    bubble.style.opacity = q; bubble.style.transform = `scale(${0.5 + 0.5 * q})`;
+  };
+  M.hide = () => { root.style.opacity = 0; };
+  return M;
+}
+// kedip deterministik
+const blinkAt = (t, seed = 0) => { const ph = (t + seed) % 3.1; return ph < 0.12 ? Math.sin(ph / 0.12 * Math.PI) : 0; };
+
+/* --- sticky note --- */
+function sticky(parent, text, tint, css = {}) {
+  return div(parent, Object.assign(abs({ width: "220px", height: "200px", padding: "22px 20px", background: `linear-gradient(160deg, ${tint}, ${tint} 70%, rgba(0,0,0,.06))`, boxShadow: "0 18px 30px rgba(11,21,48,.16), 0 2px 4px rgba(11,21,48,.08)", borderRadius: "6px 6px 22px 6px", fontFamily: "Caveat", fontSize: "40px", fontWeight: "700", lineHeight: "1", color: "#1F2937", transformOrigin: "50% 0" }), css), text);
+}
+/* --- kartu file --- */
+function fileCard(parent, ext, color, name, css = {}) {
+  return div(parent, Object.assign(abs({ width: "300px", height: "120px", borderRadius: "22px", background: "#fff", boxShadow: SHADOW, display: "flex", alignItems: "center", gap: "18px", padding: "0 22px" }), css),
+    `<div style="width:70px;height:84px;border-radius:12px;background:${color};color:#fff;display:grid;place-items:center;font:700 20px 'JetBrains Mono'">${ext}</div><div><div style="font-weight:700;font-size:24px;color:${C.ink}">${name}</div><div style="font-size:18px;color:${C.subtle};margin-top:4px">${ext.toLowerCase()} · ${(name.length * 37) % 900 + 120} KB</div></div>`);
+}
+/* --- elips coretan tangan (SVG) --- */
+function scribble(parent, color = C.amber, width = 7) {
+  const s = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px", overflow: "visible", pointerEvents: "none" }), "", parent);
+  s.setAttribute("viewBox", "0 0 1920 1080");
+  s.innerHTML = `<path fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const p = s.firstChild;
+  s.set = (x1, y1, x2, y2, k, seed = 1) => {
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, rx = (x2 - x1) / 2 + 26, ry = (y2 - y1) / 2 + 20;
+    const pts = []; const r = rng(seed);
+    for (let i = 0; i <= 44; i++) { const a = -2.6 + (i / 44) * Math.PI * 2.15; const j = 1 + (r() - 0.5) * 0.05 + i * 0.0016; pts.push([cx + Math.cos(a) * rx * j, cy + Math.sin(a) * ry * j]); }
+    p.setAttribute("d", "M" + pts.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" L"));
+    const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L * (1 - clamp(k));
+    s.style.opacity = k > 0.001 ? 1 : 0;
+  };
+  return s;
+}
+/* --- stempel --- */
+function stamp(parent, text, color = C.rose, css = {}) {
+  return div(parent, Object.assign(abs({ padding: "10px 26px", border: `6px solid ${color}`, borderRadius: "16px", color, fontWeight: "800", fontSize: "54px", letterSpacing: ".04em", background: "rgba(255,255,255,.92)", whiteSpace: "nowrap", opacity: 0 }), css), text);
+}
+const stampFx = (e, t, t0, rot = -8, x = 0, y = 0) => { const k = P(t, t0, t0 + 0.28); const e2 = EASE(k); fx(e, { o: clamp(k * 4), s: lerp(2.6, 1, e2), r: rot, x, y }); };
+/* --- toggle switch --- */
+function toggle(parent, label, css = {}) {
+  const box = div(parent, Object.assign(abs({ display: "flex", alignItems: "center", gap: "26px", padding: "26px 34px", borderRadius: "999px", background: "#fff", boxShadow: SHADOW, whiteSpace: "nowrap" }), css));
+  el("span", { fontWeight: "700", fontSize: "40px", color: C.ink, letterSpacing: "-0.02em" }, label, box);
+  const tr = div(box, { position: "relative", width: "128px", height: "70px", borderRadius: "999px", background: "#CBD5E1" });
+  const kn = div(tr, abs({ left: "7px", top: "7px", width: "56px", height: "56px", borderRadius: "50%", background: "#fff", boxShadow: "0 4px 10px rgba(11,21,48,.25)" }));
+  box.set = (k) => { tr.style.background = k > 0.5 ? C.cobalt : "#CBD5E1"; tr.style.boxShadow = k > 0.5 ? "0 0 0 8px rgba(37,99,235,.15)" : "none"; kn.style.transform = `translateX(${BACK(clamp(k)) * 58}px)`; };
+  return box;
+}
+/* --- kursor --- */
+const cursorSvg = `<svg width="56" height="56" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#fff" stroke="#0B1530" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+
+/* =====================================================================
+   SCENE ENGINE
+   ===================================================================== */
+const SCENES = [];
+function scene(a, b, bg = C.canvas, z = 0) {
+  const e = div(stage, { background: bg, zIndex: z }, "", "scene");
+  const s = { a, b, el: e, r: () => {} };
+  SCENES.push(s);
+  return s;
+}
+// transisi masuk: lingkaran membesar dari (x, y)
+const wipeIn = (s, t, x = 960, y = 540, d = 0.5, a = s.a) => { const k = E(t, a, d, IO); s.el.style.clipPath = k >= 1 ? "none" : `circle(${k * 2300}px at ${x}px ${y}px)`; };
+const slideIn = (s, t, dir = "up", d = 0.5, a = s.a) => { const k = E(t, a, d, IO); const v = (1 - k) * 100; s.el.style.clipPath = k >= 1 ? "none" : dir === "up" ? `inset(${v}% 0 0 0)` : dir === "left" ? `inset(0 0 0 ${v}%)` : dir === "right" ? `inset(0 ${v}% 0 0)` : `inset(0 0 ${v}% 0)`; };
+</script>
+<script>
+/* =====================================================================
+   BABAK 1 — MASALAH (0 – 37 dtk)
+   ===================================================================== */
+const dotsBg = (p, c = "rgba(37,99,235,.10)") => div(p, abs({ inset: "0", backgroundImage: `radial-gradient(${c} 1.6px, transparent 1.6px)`, backgroundSize: "44px 44px", maskImage: "radial-gradient(ellipse at 50% 50%, #000 25%, transparent 78%)", WebkitMaskImage: "radial-gradient(ellipse at 50% 50%, #000 25%, transparent 78%)" }));
+
+/* ---------- S1 · "Every semester, it starts the same way." ---------- */
+const S1 = scene(0, 4.5, C.canvas);
+{
+  dotsBg(S1.el);
+  div(S1.el, abs({ left: "260px", top: "90px", width: "1400px", height: "900px", background: "radial-gradient(closest-side, rgba(96,165,250,.22), transparent)" }));
+  const t1 = K(S1.el, "Every [semester,]", { left: "0", right: "0", top: "250px", fontSize: "158px" });
+  const t2 = K(S1.el, "it starts the _same_ way.", { left: "0", right: "0", top: "460px", fontSize: "158px" });
+  const strip = div(S1.el, abs({ left: "0", top: "800px", display: "flex", gap: "16px", whiteSpace: "nowrap" }));
+  const pills = [];
+  for (let i = 1; i <= 24; i++) pills.push(el("span", { padding: "16px 28px", borderRadius: "999px", border: `2px solid ${C.line}`, background: "#fff", color: C.subtle, fontSize: "26px", fontWeight: "600" }, `<span class="mono">Minggu ${String(((i - 1) % 16) + 1).padStart(2, "0")}</span>`, strip));
+  S1.r = (t) => {
+    const w = vt("v01");
+    Kanim(t1, t, w.slice(0, 2), { style: "pop", out: 4.0 });
+    Kanim(t2, t, w.slice(2), { style: "rise", out: 4.05 });
+    const k = E(t, 0.2, 0.8);
+    fx(strip, { o: k * (1 - E(t, 3.9, 0.3)), x: 260 - t * 150, y: (1 - k) * 40 });
+    pills.forEach((p, i) => { const on = Math.floor(t * 2.2) % 16 === i % 16; S(p, { background: on ? C.cobalt : "#fff", color: on ? "#fff" : C.subtle, borderColor: on ? C.cobalt : C.line }); });
+    if (t > 2.2) {
+      const k2 = P(t, 2.2, 2.65), h = hop(t, 2.65, 26, 0.48);
+      MS.show({ x: 1640, y: 1010 + (1 - BACK(k2)) * 260 + h.y, s: 1, sq: h.sq, look: [-0.7, -0.4], blink: blinkAt(t), o: clamp(k2 * 3) * (1 - E(t, 4.0, 0.3)) });
+    }
+  };
+}
+
+/* ---------- S2 · "Deadlines, buried in your notes app." ---------- */
+const S2 = scene(4.3, 8.0, C.amber);
+{
+  div(S2.el, abs({ inset: "0", background: "radial-gradient(900px 700px at 75% 40%, rgba(255,255,255,.28), transparent 70%)" }));
+  const t1 = K(S2.el, "Deadlines,", { left: "130px", top: "190px", fontSize: "200px", color: "#fff", textAlign: "left" });
+  const t2 = K(S2.el, "buried in your / notes app.", { left: "136px", top: "470px", fontSize: "112px", color: C.ink, textAlign: "left" });
+  const phone = div(S2.el, abs({ left: "1180px", top: "110px", width: "460px", height: "900px", borderRadius: "70px", background: C.ink, padding: "18px", boxShadow: "0 60px 120px rgba(120,53,15,.45)" }));
+  const scr = div(phone, { position: "relative", width: "100%", height: "100%", borderRadius: "54px", background: "#FFFBF2", overflow: "hidden" });
+  div(scr, abs({ left: "50%", top: "14px", width: "120px", height: "32px", marginLeft: "-60px", borderRadius: "20px", background: C.ink, zIndex: 3 }));
+  div(scr, abs({ left: "0", right: "0", top: "0", height: "180px", background: "#FFFBF2", zIndex: 2, padding: "70px 30px 0" }), `<div style="font-weight:800;font-size:44px;letter-spacing:-.03em">Catatan</div><div style="margin-top:14px;height:44px;border-radius:14px;background:#F1EADB;color:#A8A29E;font-size:20px;display:flex;align-items:center;padding:0 16px">Cari</div>`);
+  const list = div(scr, abs({ left: "0", right: "0", top: "180px" }));
+  const notes = ["ide caption ig", "list belanja bulanan", "password wifi kos", "tugas kalkulus 3", "kumpul lap. fisika", "nomor bu kos", "jadwal futsal", "resep mie", "lab 09 kumpul kapan?", "playlist fokus", "beli galon + sabun", "deadline ERD kapan ya??", "catatan rapat", "ide skripsi (?)"];
+  const DL = 11, ROW = 96;
+  const rows = notes.map((n, i) => div(list, abs({ left: "22px", right: "22px", top: i * ROW + "px", height: "84px", padding: "12px 16px", borderRadius: "16px", background: i === DL ? "#FFE4E6" : "transparent", borderBottom: i === DL ? "none" : "1px solid #EFE7D6" }),
+    `<div style="font-weight:700;font-size:24px;color:${i === DL ? C.rose : C.ink}">${n}</div><div style="font-size:17px;color:#A8A29E;margin-top:4px">${["Senin", "Selasa", "kemarin", "2 mgg lalu"][i % 4]} · catatan lama</div>`));
+  S2.r = (t) => {
+    slideIn(S2, t, "up", 0.45);
+    const w = vt("v02");
+    Kanim(t1, t, w.slice(0, 1), { style: "pop", out: 7.6 });
+    Kanim(t2, t, w.slice(1), { style: "drop", out: 7.62, outStyle: "fall" });
+    const k = E(t, 4.45, 0.7, BACK);
+    fx(phone, { y: (1 - k) * 900, r: lerp(10, -5, k) + noise1(t * 0.8, 3) * 1.2 });
+    // daftar bergeser turun: catatan baru menumpuk di atas → deadline terkubur
+    const off = -DL * ROW + 30 + E(t, 5.6, 1.9, IO) * 900;
+    list.style.transform = `translateY(${off}px)`;
+    rows[DL].style.boxShadow = `0 0 0 ${4 + Math.sin(t * 12) * 2}px rgba(225,29,72,.35)`;
+  };
+}
+
+/* ---------- S3 · "Reminders on sticky notes, that somehow disappear." ---------- */
+const S3 = scene(7.75, 12.9, C.canvas);
+{
+  dotsBg(S3.el, "rgba(245,158,11,.16)");
+  const t1 = K(S3.el, "Reminders on / *sticky* *notes,*", { left: "0", right: "0", top: "250px", fontSize: "150px" }, { accent: C.amber });
+  const t2 = K(S3.el, "that somehow _disappear._", { left: "0", right: "0", top: "640px", fontSize: "92px", color: C.body }, { hl: "#FECDD3" });
+  const N = [["kuis matdis!!", "amber", 120, 90, -8], ["ERD jumat?", "rose", 1590, 70, 7], ["bawa kalkulator", "sky", 70, 470, 5], ["lap. fisika", "emerald", 1640, 420, -6], ["kumpul jam 23.59", "violet", 260, 790, -4], ["revisi PPT", "amber", 1450, 760, 9], ["jgn lupa absen", "cobalt", 560, 60, 3], ["essay 1500 kata", "teal", 1150, 50, -5], ["UTS minggu 8", "indigo", 1150, 850, 6]];
+  const notes = N.map(([txt, tint, x, y, r]) => { const n = sticky(S3.el, txt, TINT[tint], { left: x + "px", top: y + "px" }); n.r = r; return n; });
+  const poofs = notes.map(() => div(S3.el, abs({ width: "200px", height: "200px", borderRadius: "50%", border: `6px solid ${C.amber}`, opacity: 0 })));
+  S3.r = (t) => {
+    wipeIn(S3, t, 1410, 560, 0.5);
+    const w = vt("v03");
+    Kanim(t1, t, w.slice(0, 4), { style: "pop", out: 12.45 });
+    Kanim(t2, t, w.slice(4), { style: "blur", out: 12.5 });
+    notes.forEach((n, i) => {
+      const t0 = 8.0 + i * 0.14, k = P(t, t0, t0 + 0.5);
+      const g = 10.7 + i * 0.16, q = P(t, g, g + 0.45);
+      const fly = EIN(q), dir = i % 2 ? 1 : -1;
+      fx(n, { o: clamp(k * 5) * (1 - q), s: lerp(1.9, 1, ELASTIC(k)) * (1 - fly * 0.6), r: n.r + (1 - EASE(k)) * 20 * dir + fly * 50 * dir + noise1(t * 2, i) * 1.5, x: fly * dir * 160, y: -fly * 220 });
+      const pk = P(t, g + 0.2, g + 0.6);
+      S(poofs[i], { left: parseFloat(n.style.left) + 10 + "px", top: parseFloat(n.style.top) + "px" });
+      fx(poofs[i], { o: pk > 0 && pk < 1 ? (1 - pk) * 0.9 : 0, s: 0.2 + pk * 1.1 });
+    });
+    if (t > 10.1) {
+      const k = P(t, 10.1, 10.55);
+      MS.show({ x: 960, y: 1040 + (1 - BACK(k)) * 240, s: 0.85, look: [Math.sin((t - 10) * 3.2) * 0.9, -0.2], blink: blinkAt(t, 1), q: E(t, 11.2, 0.3, BACK), o: clamp(k * 3) * (1 - E(t, 12.5, 0.3)) });
+    }
+  };
+}
+
+/* ---------- S4 · instruksi | file | deadline? | grup chat ---------- */
+const S4 = scene(12.75, 20.15, C.cobalt);
+{
+  // fase C/D latar kobalt
+  div(S4.el, abs({ inset: "0", background: "radial-gradient(900px 700px at 30% 30%, rgba(56,189,248,.35), transparent 70%), radial-gradient(900px 700px at 85% 90%, rgba(124,58,237,.45), transparent 70%)" }));
+  const q1 = K(S4.el, "And the real / *deadline?*", { left: "0", right: "0", top: "250px", fontSize: "170px", color: "#fff" }, { accent: "#BAE6FD" });
+  // fase D: grup chat
+  const t4 = K(S4.el, "Somewhere / in the / *group* *chat.*", { left: "120px", top: "240px", fontSize: "120px", color: "#fff", textAlign: "left" }, { accent: "#BAE6FD" });
+  const chat = div(S4.el, abs({ left: "980px", top: "90px", width: "800px", height: "900px", borderRadius: "40px", background: "#fff", boxShadow: "0 50px 120px rgba(11,21,48,.45)", overflow: "hidden" }));
+  div(chat, abs({ left: "0", right: "0", top: "0", height: "120px", background: "#F8FAFF", borderBottom: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: "18px", padding: "0 30px", zIndex: 2 }),
+    `<div style="width:66px;height:66px;border-radius:50%;background:${C.emerald};color:#fff;display:grid;place-items:center">${ic.chat(32)}</div><div><div style="font-weight:800;font-size:30px">Grup Kelas DDP</div><div style="font-size:20px;color:${C.subtle}">112 pesan baru · 48 anggota</div></div>`);
+  const feed = div(chat, abs({ left: "0", right: "0", top: "120px" }));
+  const MSG = [["Raka", C.violet, "guys tugas 3 dikumpul dmn?"], ["Sinta", C.teal, "📎 rubrik_final_v2.pdf"], ["Dimas", C.amber, "wkwk aku br bangun"], ["Ayu", C.rose, "ada yg punya slide minggu 4?"], ["Raka", C.violet, "stiker 😂😂"], ["Kevin", C.skyp, "btw deadline tugas 3 jumat 23.59 ya"], ["Nadia", C.cobalt, "hah serius??"], ["Dimas", C.amber, "link zoom mana"], ["Sinta", C.teal, "cek pinned msg"], ["Ayu", C.rose, "pinned yg mana 😭"], ["Raka", C.violet, "oke noted"], ["Kevin", C.skyp, "voice note 0:42"]];
+  const DLM = 5, MH = 118;
+  const bubbles = MSG.map(([n, c, txt], i) => div(feed, abs({ left: i % 3 === 2 ? "200px" : "28px", top: i * MH + 20 + "px", maxWidth: "560px", padding: "16px 22px", borderRadius: "24px", background: i === DLM ? "#FEF3C7" : i % 3 === 2 ? "#DBEAFE" : "#F1F5F9" }),
+    `<div style="font-weight:800;font-size:19px;color:${c}">${n}</div><div style="font-size:26px;font-weight:${i === DLM ? 700 : 500};color:${C.ink};margin-top:2px;white-space:nowrap">${txt}</div>`));
+  const ring = scribble(S4.el, C.amber, 8);
+  const note = div(S4.el, abs({ left: "130px", top: "690px", fontFamily: "Caveat", fontWeight: "700", fontSize: "72px", color: "#FDE68A", transform: "rotate(-6deg)", opacity: 0 }), "ketemu juga… 😮‍💨");
+  // panel kiri (violet) & kanan (teal)
+  const L = div(S4.el, abs({ inset: "0", background: C.violet }));
+  div(L, abs({ inset: "0", background: "radial-gradient(800px 600px at 30% 20%, rgba(255,255,255,.18), transparent 70%)" }));
+  const Lc = div(L, abs({ left: "0", top: "0", width: "1920px", height: "1080px", transformOrigin: "0 50%" }));
+  const t1 = K(Lc, "Instructions / in one place.", { left: "0", right: "0", top: "110px", fontSize: "116px", color: "#fff" });
+  const doc = div(Lc, abs({ left: "700px", top: "400px", width: "520px", height: "600px", borderRadius: "28px", background: "#fff", boxShadow: "0 50px 100px rgba(46,16,101,.45)", padding: "40px" }),
+    `<div style="display:flex;align-items:center;gap:16px"><div style="width:64px;height:76px;border-radius:12px;background:${C.rose};color:#fff;display:grid;place-items:center;font:700 18px 'JetBrains Mono'">PDF</div><div><div style="font-weight:800;font-size:28px">Instruksi Tugas 3</div><div style="font-size:18px;color:${C.subtle}">diunggah dosen · e-learning</div></div></div>` +
+    [92, 80, 86, 60, 90, 74, 84, 50].map((w, i) => `<div style="height:16px;border-radius:8px;background:${i === 3 ? "#FDE68A" : "#E2E8F0"};width:${w}%;margin-top:${i ? 22 : 40}px"></div>`).join(""));
+  const R = div(S4.el, abs({ left: "960px", top: "0", width: "960px", height: "1080px", background: C.teal, overflow: "hidden" }));
+  div(R, abs({ inset: "0", background: "radial-gradient(700px 600px at 70% 20%, rgba(255,255,255,.18), transparent 70%)" }));
+  const t2 = K(R, "Files in / another.", { left: "0", right: "0", top: "110px", fontSize: "104px", color: "#fff" });
+  const files = [["DOCX", C.cobalt, "Laporan_v3", 140, 420, -6], ["ZIP", C.amber, "source_code", 470, 520, 5], ["PPTX", C.rose, "slide_FINAL2", 110, 650, 4], ["PDF", C.violet, "rubrik.pdf", 430, 780, -4], ["XLSX", C.emerald, "data_praktikum", 160, 880, 3]]
+    .map(([e, c, n, x, y, r]) => { const f = fileCard(R, e, c, n, { left: x + "px", top: y + "px" }); f.r = r; return f; });
+  S4.r = (t) => {
+    const w = vt("v04");
+    const split = E(t, 14.55, 0.55, IO), off = E(t, 16.25, 0.5, IO);
+    S(L, { clipPath: `inset(0 ${split * 50}% 0 0)` });
+    L.style.transform = `translateX(${-off * 980}px)`;
+    Lc.style.transform = `translateX(${-split * 480}px) scale(${1 - split * 0.18})`;
+    slideIn(S4, t, "left", 0.45);
+    R.style.clipPath = `inset(0 0 0 ${(1 - split) * 100}%)`;
+    R.style.transform = `translateX(${off * 980}px)`;
+    Kanim(t1, t, w.slice(0, 4), { style: "pop" });
+    fx(doc, { y: (1 - E(t, 13.0, 0.7, BACK)) * 700 + Math.sin(t * 2) * 8, r: -4 + Math.sin(t * 1.5) * 1.5 });
+    Kanim(t2, t, w.slice(4, 7), { style: "pop" });
+    files.forEach((f, i) => { const k = E(t, 14.9 + i * 0.12, 0.5, BACK); fx(f, { o: clamp(k * 3), y: (1 - k) * 500, r: f.r * k + Math.sin(t * 2 + i) * 1.5 }); });
+    // fase C
+    Kanim(q1, t, w.slice(7, 11), { style: "pop", out: 17.9, outStyle: "zoom" });
+    const qm = q1.words[3]; if (t > 17.2) qm.style.transform += ` translateY(${hop(t, 17.2, 26, 0.36).y}px)`;
+    // fase D
+    const dk = E(t, 17.95, 0.6, BACK);
+    fx(chat, { o: clamp(P(t, 17.95, 18.1)), x: (1 - dk) * 900, r: (1 - dk) * 8 });
+    Kanim(t4, t, w.slice(11), { style: "rise" });
+    const sc = E(t, 18.2, 1.3, IO) * (DLM * MH - 340);
+    feed.style.transform = `translateY(${-sc}px)`;
+    bubbles.forEach((b, i) => { const ap = 18.0 + i * 0.09; fx(b, { o: clamp(P(t, ap, ap + 0.15)), s: lerp(0.7, 1, E(t, ap, 0.3, BACK)) }); });
+    const r0 = bubbles[DLM]; const bx = 980 + parseFloat(r0.style.left), by = 90 + 120 + DLM * MH + 20 - sc;
+    ring.set(bx, by, bx + 520, by + 82, E(t, 19.25, 0.5), 7);
+    fx(note, { o: E(t, 19.55, 0.3), y: (1 - E(t, 19.55, 0.4)) * 20, r: -6 });
+  };
+}
+
+/* ---------- S5 · "Powerful tools exist, but … hours of setup." ---------- */
+const S5 = scene(20.0, 26.0, C.navy);
+{
+  div(S5.el, abs({ inset: "0", background: "radial-gradient(1000px 700px at 50% 20%, rgba(79,70,229,.35), transparent 70%), radial-gradient(800px 600px at 85% 85%, rgba(37,99,235,.35), transparent 70%)" }));
+  dotsBg(S5.el, "rgba(148,180,255,.12)");
+  const t1 = K(S5.el, "Powerful / tools *exist,*", { left: "0", right: "0", top: "120px", fontSize: "150px", color: "#fff" }, { accent: C.sky });
+  const t2 = K(S5.el, "but building your own system", { left: "0", right: "0", top: "100px", fontSize: "80px", color: "#A9B4CF" });
+  const t3 = K(S5.el, "takes *hours* of setup.", { left: "0", right: "0", top: "200px", fontSize: "128px", color: "#fff" }, { accent: C.sky });
+  const B = [["Database", "db", C.indigo], ["Board", "grid", C.violet], ["Template", "file", C.skyp], ["Relasi", "list", C.teal], ["Formula", "spark", C.amber], ["Automasi", "cal", C.rose]];
+  const blocks = B.map(([n, i, c]) => div(S5.el, abs({ left: "0", top: "0", width: "300px", height: "100px", borderRadius: "24px", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.16)", boxShadow: "0 30px 60px rgba(0,0,0,.35)", display: "flex", alignItems: "center", gap: "18px", padding: "0 24px", color: "#fff", fontWeight: "700", fontSize: "30px", backdropFilter: "blur(8px)" }),
+    `<div style="width:66px;height:66px;border-radius:18px;background:${c};display:grid;place-items:center;color:#fff">${ic[i](34)}</div>${n}`));
+  const SPOT = [[380, 560], [760, 640], [1150, 560], [1520, 650], [560, 840], [1300, 850]];
+  const STACK = [[330, 960], [330, 856], [330, 752], [330, 648], [330, 544], [330, 440]];
+  const ball = div(S5.el, abs({ left: "1060px", top: "430px", width: "560px", height: "560px", borderRadius: "50%", background: "radial-gradient(circle at 35% 30%, #93C5FD, #2563EB 55%, #1E3A8A)", boxShadow: "0 50px 120px rgba(37,99,235,.55), inset -20px -30px 60px rgba(11,21,48,.4)", display: "grid", placeItems: "center", color: "#fff", opacity: 0 }));
+  const clock = div(ball, { textAlign: "center" }, `<div class="mono" style="font-size:128px;font-weight:700;letter-spacing:-.04em">00:00</div><div class="hand" style="font-size:46px;margin-top:-6px">jam setup…</div>`);
+  S5.r = (t) => {
+    slideIn(S5, t, "up", 0.45);
+    const w = vt("v05");
+    Kanim(t1, t, w.slice(0, 3), { style: "pop", out: 22.0 });
+    Kanim(t2, t, w.slice(3, 8), { style: "rise", out: 25.6 });
+    Kanim(t3, t, w.slice(8), { style: "pop", out: 25.65 });
+    const st = E(t, 22.1, 0.4);
+    blocks.forEach((b, i) => {
+      const k = E(t, 20.4 + i * 0.1, 0.6, BACK);
+      const a = 22.4 + i * 0.32, kb = P(t, a, a + 0.45);
+      const [sx, sy] = SPOT[i], [tx, ty] = STACK[i];
+      const x = lerp(sx, tx, EASE(kb)), y = lerp(sy, ty, EASE(kb)) - Math.sin(kb * Math.PI) * 120;
+      const wob = kb >= 1 ? Math.sin((t - a - 0.45) * 9 + i) * Math.exp(-(t - a - 0.45) * 3) * 4 : 0;
+      fx(b, { o: clamp(k * 3), x: x - 150, y: y - 60 + (1 - k) * 200 + (kb <= 0 ? Math.sin(t * 2 + i) * 10 : 0), r: kb > 0 ? wob + (1 - kb) * 10 : Math.sin(t + i) * 3, s: lerp(0.6, 1, k) * (1 - st * 0 ) });
+    });
+    const bk = E(t, 23.5, 0.55, BACK);
+    fx(ball, { o: clamp(bk * 3) * (1 - E(t, 25.7, 0.25)), s: lerp(0.3, 1, bk) });
+    const mins = Math.floor(lerp(0, 277, E(t, 23.7, 1.8, IO)));
+    clock.firstChild.textContent = `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+    if (t > 24.2) {
+      const k = P(t, 24.2, 24.75);
+      const x = lerp(620, 330, EASE(k)), y = lerp(1100, 390, EASE(k)) - Math.sin(k * Math.PI) * 220;
+      const land = t > 24.75 ? Math.exp(-(t - 24.75) * 6) * Math.sin((t - 24.75) * 22) * 0.2 : 0;
+      MS.show({ x, y, s: 0.7, sq: land, look: [0.8, -0.2], blink: blinkAt(t, 2), sweat: E(t, 24.9, 0.3), mouth: 0.4, o: clamp(k * 4) * (1 - E(t, 25.65, 0.25)) });
+    }
+  };
+}
+
+/* ---------- S6 · jadwal kuliah tak pernah sampai ke kalender ---------- */
+const S6 = scene(25.8, 30.0, C.canvas);
+{
+  dotsBg(S6.el);
+  const t1 = K(S6.el, "And your class schedule / never quite makes it into your *calendar.*", { left: "0", right: "0", top: "80px", fontSize: "86px" });
+  const card = (x, title, icon) => div(S6.el, abs({ left: x + "px", top: "390px", width: "650px", height: "590px", borderRadius: "36px", background: "#fff", boxShadow: SHADOW, padding: "34px" }),
+    `<div style="display:flex;align-items:center;gap:14px;font-weight:800;font-size:32px"><div style="width:56px;height:56px;border-radius:16px;background:${C.cobalt};color:#fff;display:grid;place-items:center">${icon}</div>${title}</div>`);
+  const A = card(140, "Jadwal Kuliah", ic.list(28)), Bc = card(1130, "Kalender", ic.cal(28));
+  const grid = div(A, abs({ left: "34px", top: "120px", right: "34px", bottom: "34px", display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: "10px" }));
+  ["Sen", "Sel", "Rab", "Kam", "Jum"].forEach((d) => div(grid, { textAlign: "center", fontSize: "20px", fontWeight: "700", color: C.subtle }, d));
+  const SB = [[0, 1, C.cobalt, "Kalkulus"], [1, 2, C.violet, "DDP"], [2, 1, C.teal, "Fisika"], [3, 3, C.amber, "MPKT"], [4, 2, C.rose, "Matdis"], [0, 4, C.emerald, "Basdat"], [2, 4, C.indigo, "Statistik"]];
+  const sb = SB.map(([d, r, c, n]) => div(A, abs({ left: 34 + d * 116.4 + "px", top: 120 + 36 + (r - 1) * 92 + "px", width: "106px", height: "80px", borderRadius: "14px", background: c, color: "#fff", fontSize: "17px", fontWeight: "700", padding: "10px" }), n));
+  const mg = div(Bc, abs({ left: "34px", top: "120px", right: "34px", bottom: "34px", display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: "8px" }));
+  for (let i = 0; i < 35; i++) div(mg, { borderRadius: "12px", background: "#F1F5FB", color: C.subtle, fontSize: "18px", padding: "8px", fontWeight: "600" }, String(((i + 27) % 30) + 1));
+  const fly = [0, 1, 2, 4, 6].map((j) => div(S6.el, abs({ left: "0", top: "0", width: "106px", height: "80px", borderRadius: "14px", background: SB[j][2], color: "#fff", fontSize: "17px", fontWeight: "700", padding: "10px", boxShadow: "0 16px 30px rgba(11,21,48,.25)", opacity: 0 }), SB[j][3]));
+  const arc = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px", pointerEvents: "none" }), "", S6.el);
+  arc.setAttribute("viewBox", "0 0 1920 1080");
+  arc.innerHTML = `<path d="M790 560 Q 960 300 1130 560" fill="none" stroke="${C.cobalt}" stroke-width="6" stroke-dasharray="4 18" stroke-linecap="round"/><g id="xm" transform="translate(960 420)"><circle r="44" fill="${C.rose}"/><path d="M-16 -16 16 16 M16 -16 -16 16" stroke="#fff" stroke-width="8" stroke-linecap="round"/></g>`;
+  const xm = arc.querySelector("#xm");
+  S6.r = (t) => {
+    wipeIn(S6, t, 960, 540, 0.5);
+    Kanim(t1, t, vt("v06"), { style: "rise", out: 29.7 });
+    const ka = E(t, 26.0, 0.6, BACK), kb = E(t, 26.15, 0.6, BACK);
+    fx(A, { o: clamp(ka * 3), y: (1 - ka) * 300, r: (1 - ka) * -6 });
+    fx(Bc, { o: clamp(kb * 3), y: (1 - kb) * 300, r: (1 - kb) * 6 });
+    sb.forEach((b, i) => { const k = E(t, 26.3 + i * 0.06, 0.4, BACK); fx(b, { o: clamp(k * 3), s: k }); });
+    arc.style.opacity = E(t, 26.9, 0.3) * (1 - E(t, 29.6, 0.3));
+    const xk = E(t, 27.75, 0.4, BACK); xm.setAttribute("transform", `translate(960 420) scale(${xk}) rotate(${(1 - xk) * 90})`);
+    fly.forEach((f, i) => {
+      const t0 = 27.0 + i * 0.32, k = P(t, t0, t0 + 1.1);
+      if (k <= 0) { f.style.opacity = 0; return; }
+      const [d, r] = SB[[0, 1, 2, 4, 6][i]];
+      const x0 = 140 + 34 + d * 116.4, y0 = 390 + 156 + (r - 1) * 92;
+      const u = clamp(k / 0.45); // naik ke puncak lalu jatuh
+      let x = lerp(x0, 900, EASE(u)), y = lerp(y0, 330, EASE(u));
+      if (k > 0.45) { const g = (k - 0.45) / 0.55; x = 900 + g * 120; y = 330 + g * g * 900; }
+      fx(f, { o: 1, x, y, r: k > 0.45 ? (k - 0.45) * 300 : -10 });
+    });
+  };
+}
+
+/* ---------- S7 · "Too many …" — terowongan kartu ---------- */
+const S7 = scene(29.85, 32.45, C.rose, 2);
+{
+  const tun = div(S7.el, abs({ inset: "0" }));
+  const r = rng(77);
+  const KINDS = [["sticky", "amber"], ["notif", C.rose], ["file", C.cobalt], ["sticky", "sky"], ["notif", C.violet], ["file", C.teal], ["sticky", "emerald"], ["notif", C.amber]];
+  const TXT = ["Deadline!", "Kuis besok", "Lab 09", "Rapat 19.00", "Essay?", "UTS", "Revisi", "Grup: 112 pesan", "Tugas 3", "ERD", "Slide", "Absen"];
+  const cards = [];
+  for (let i = 0; i < 70; i++) {
+    const [k, c] = KINDS[i % KINDS.length];
+    let e;
+    if (k === "sticky") e = div(tun, abs({ width: "200px", height: "180px", borderRadius: "6px 6px 20px 6px", background: TINT[c], fontFamily: "Caveat", fontWeight: "700", fontSize: "40px", padding: "18px", color: "#1F2937", boxShadow: "0 20px 40px rgba(0,0,0,.25)" }), TXT[i % TXT.length]);
+    else if (k === "notif") e = div(tun, abs({ width: "330px", height: "96px", borderRadius: "22px", background: "#fff", display: "flex", alignItems: "center", gap: "14px", padding: "0 18px", fontWeight: "700", fontSize: "24px", boxShadow: "0 20px 40px rgba(0,0,0,.25)" }), `<div style="width:56px;height:56px;border-radius:14px;background:${c};color:#fff;display:grid;place-items:center">${ic.bell(28)}</div>${TXT[i % TXT.length]}`);
+    else e = div(tun, abs({ width: "250px", height: "110px", borderRadius: "20px", background: "#fff", display: "flex", alignItems: "center", gap: "14px", padding: "0 18px", fontWeight: "700", fontSize: "22px", boxShadow: "0 20px 40px rgba(0,0,0,.25)" }), `<div style="width:54px;height:66px;border-radius:10px;background:${c};color:#fff;display:grid;place-items:center;font:700 15px 'JetBrains Mono'">PDF</div>${TXT[(i + 3) % TXT.length]}`);
+    cards.push({ e, a: r() * Math.PI * 2, z0: r() * 4400, rot: (r() - 0.5) * 40, rr: 0.85 + r() * 0.4 });
+  }
+  const lines = [
+    K(S7.el, "Too many *tasks.*", { left: "0", right: "0", top: "430px", fontSize: "176px", color: "#fff", textShadow: "0 10px 40px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.35)" }, { accent: "#FEF3C7" }),
+    K(S7.el, "Too many *platforms.*", { left: "0", right: "0", top: "430px", fontSize: "176px", color: "#fff", textShadow: "0 10px 40px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.35)" }, { accent: "#FEF3C7" }),
+    K(S7.el, "Too many things / to *remember.*", { left: "0", right: "0", top: "320px", fontSize: "176px", color: "#fff", textShadow: "0 10px 40px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.35)" }, { accent: "#FEF3C7" }),
+  ];
+  const LT = [29.9, 30.7, 31.5];
+  const vign = div(S7.el, abs({ inset: "0", background: "radial-gradient(ellipse at 50% 50%, transparent 35%, rgba(0,0,0,.35))" }));
+  S7.r = (t) => {
+    const ph = t < 30.7 ? 0 : t < 31.5 ? 1 : 2;
+    S7.el.style.background = [C.rose, C.amber, C.violet][ph];
+    const F = 700, spd = 2600 + ph * 900;
+    cards.forEach((c, i) => {
+      const z = ((c.z0 + (t - 29.85) * spd) % 4400) - 4400 + 600;     // -3800 … 600
+      const sc = F / (F - z);
+      if (sc <= 0 || z > 560) { c.e.style.opacity = 0; return; }
+      const R = 820 * c.rr;
+      const x = 960 + Math.cos(c.a + t * 0.25) * R * sc, y = 540 + Math.sin(c.a + t * 0.25) * R * 0.62 * sc;
+      c.e.style.opacity = clamp((z + 2300) / 900) * clamp((560 - z) / 200);
+      c.e.style.transform = `translate(${x - 150}px,${y - 60}px) scale(${sc * 0.9}) rotate(${c.rot}deg)`;
+      c.e.style.zIndex = Math.round(z + 4000);
+    });
+    lines.forEach((L, i) => {
+      const on = t >= LT[i] - 0.05 && (i === 2 || t < LT[i + 1]);
+      L.style.display = on ? "block" : "none";
+      L.style.zIndex = 9999;
+      if (on) Kanim(L, t, L.words.map((_, j) => LT[i] + j * 0.07), { style: "pop", dur: 0.3 });
+    });
+    vign.style.zIndex = 9998;
+    stage.style.transform = `translate(${noise1(t * 30, 1) * 9 * (ph + 1)}px, ${noise1(t * 30, 5) * 7 * (ph + 1)}px)`;
+  };
+}
+
+/* ---------- S8 · "Staying organized, shouldn't be this complicated." ---------- */
+const S8 = scene(32.4, 37.3, "#FFFFFF");
+{
+  const t1 = K(S8.el, "Staying organized, / shouldn't be this *complicated.*", { left: "0", right: "0", top: "250px", fontSize: "116px" }, { accent: C.rose });
+  const svg = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px" }), "", S8.el);
+  svg.setAttribute("viewBox", "0 0 1920 1080");
+  svg.innerHTML = `<path id="knot" fill="none" stroke="${C.cobalt}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const knot = svg.firstChild;
+  // titik kusut (loop acak) dan titik lurus (garis)
+  const NP = 220, rk = rng(31);
+  const KP = [], LP = [];
+  for (let i = 0; i < NP; i++) {
+    const u = i / (NP - 1);
+    const a = u * Math.PI * 14;
+    const rr = 80 + 60 * Math.sin(u * 23) + rk() * 18;
+    KP.push([620 + u * 680 + Math.cos(a) * rr * 0.9 + Math.sin(u * 9) * 60, 760 + Math.sin(a * 1.07) * rr * 0.75]);
+    LP.push([360 + u * 1200, 790]);
+  }
+  S8.KNOT = (t) => {
+    const m = E(t, 35.95, 0.9, IO);
+    const pts = KP.map((p, i) => [lerp(p[0], LP[i][0], m), lerp(p[1], LP[i][1], m)]);
+    knot.setAttribute("d", "M" + pts.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" L"));
+    const L = knot.getTotalLength(); knot.style.strokeDasharray = L; knot.style.strokeDashoffset = L * (1 - E(t, 32.7, 1.7, IO));
+    knot.style.stroke = m > 0.5 ? C.cobalt : C.rose;
+  };
+  S8.r = (t) => {
+    stage.style.transform = "none";
+    Kanim(t1, t, vt("v07"), { style: "blur", dur: 0.6, out: 36.8, outStyle: "fade" });
+    S8.KNOT(t);
+    const k = P(t, 33.3, 33.8);
+    const ey = t < 35.6 ? clamp((t - 33.6) / 0.5) : 1 - E(t, 35.6, 0.3);
+    MS.show({ x: 960, y: 1060 + (1 - BACK(k)) * 220, s: 0.7, sq: 0.08 * Math.sin(t * 2.4), look: [0, t > 35.6 ? -0.8 : 0.3], blink: ey * 0.92, mouth: 0.3, o: clamp(k * 3) * (1 - E(t, 36.9, 0.3)) });
+  };
+}
+</script>
+<script>
+/* =====================================================================
+   BABAK 2 — TITIK BALIK (37 – 48 dtk)
+   ===================================================================== */
+const TILES = [["Tugas", "list", C.cobalt], ["Jadwal", "cal", C.skyp], ["My File", "folder", C.teal], ["Pengingat", "bell", C.amber], ["Fokus", "timer", C.violet], ["Wrapped", "spark", C.rose]];
+
+/* ---------- S9 · "So, what if everything could work together?" ---------- */
+const S9 = scene(37.0, 41.3, "#FFFFFF");
+{
+  div(S9.el, abs({ left: "360px", top: "300px", width: "1200px", height: "800px", background: "radial-gradient(closest-side, rgba(96,165,250,.20), transparent)" }));
+  const t1 = K(S9.el, "So, what if *everything* / could work [together?]", { left: "0", right: "0", top: "80px", fontSize: "120px" });
+  const svg = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px" }), "", S9.el);
+  svg.setAttribute("viewBox", "0 0 1920 1080");
+  const HX = 960, HY = 730;
+  const POS = [[270, 820], [520, 560], [820, 470], [1100, 470], [1400, 560], [1650, 820]];
+  svg.innerHTML = `<path id="ln" fill="none" stroke="${C.cobalt}" stroke-width="8" stroke-linecap="round"/>` + POS.map((p, i) => `<path id="c${i}" d="M${HX} ${HY} Q ${(HX + p[0]) / 2} ${HY + 120} ${p[0]} ${p[1]}" fill="none" stroke="${TILES[i][2]}" stroke-width="6" stroke-linecap="round" stroke-dasharray="2000" stroke-dashoffset="2000" opacity=".9"/>`).join("") +
+    POS.map((_, i) => `<circle id="d${i}" r="11" fill="${TILES[i][2]}"/>`).join("");
+  const ln = svg.querySelector("#ln");
+  const conns = POS.map((_, i) => svg.querySelector("#c" + i)), dots = POS.map((_, i) => svg.querySelector("#d" + i));
+  const hub = div(S9.el, abs({ left: HX - 85 + "px", top: HY - 85 + "px", width: "170px", height: "170px", borderRadius: "50%", background: "#fff", boxShadow: `0 0 0 12px rgba(37,99,235,.12), ${SHADOW}`, display: "grid", placeItems: "center", opacity: 0 }), `<div style="width:84px;height:84px;border-radius:26px;background:${IRI}"></div>`);
+  const tiles = TILES.map(([n, i, c], j) => div(S9.el, abs({ left: POS[j][0] - 90 + "px", top: POS[j][1] - 90 + "px", width: "180px", textAlign: "center", opacity: 0 }),
+    `<div style="width:180px;height:180px;border-radius:52px;background:linear-gradient(150deg, ${c}, ${c} 55%, rgba(11,21,48,.25));box-shadow:0 30px 60px ${c}55, inset 0 3px 0 rgba(255,255,255,.35);display:grid;place-items:center;color:#fff">${ic[i](88)}</div><div style="margin-top:16px;font-weight:800;font-size:30px;letter-spacing:-.02em">${n}</div>`));
+  S9.r = (t) => {
+    Kanim(t1, t, vt("v08"), { style: "pop", out: 40.75, outStyle: "up" });
+    // garis lurus dari S8 menyusut ke hub
+    const sh = E(t, 37.0, 0.7, IO);
+    ln.setAttribute("d", `M${lerp(360, HX, sh)} ${lerp(790, HY, sh)} L${lerp(1560, HX, sh)} ${lerp(790, HY, sh)}`);
+    ln.style.opacity = 1 - P(t, 37.6, 37.75);
+    const hk = E(t, 37.55, 0.5, BACK), conv = E(t, 40.35, 0.6, EIN);
+    fx(hub, { o: clamp(hk * 3), s: hk * (1 + conv * 0.6) + Math.sin(t * 6) * 0.02 });
+    tiles.forEach((tl, i) => {
+      const k = E(t, 37.7 + i * 0.16, 0.5, BACK);
+      const dx = (HX - POS[i][0]) * conv, dy = (HY - POS[i][1]) * conv;
+      fx(tl, { o: clamp(k * 3) * (1 - P(t, 40.8, 40.95)), s: lerp(0.3, 1, k) * (1 - conv * 0.7), x: dx, y: dy + Math.sin(t * 2.2 + i) * 10 * (1 - conv), r: (1 - k) * 20 });
+    });
+    conns.forEach((c, i) => { const k = E(t, 38.7 + i * 0.1, 0.6, IO); c.setAttribute("stroke-dashoffset", 2000 * (1 - k)); c.style.opacity = 0.9 * (1 - conv); });
+    dots.forEach((d, i) => {
+      const c = conns[i], L = 1100; const u = ((t - 39.4 - i * 0.13) / 0.9) % 1;
+      if (t < 39.4 || conv > 0.1) { d.setAttribute("opacity", 0); return; }
+      const p = c.getPointAtLength(Math.min(c.getTotalLength(), (1 - u) * c.getTotalLength())); d.setAttribute("cx", p.x); d.setAttribute("cy", p.y); d.setAttribute("opacity", 1);
+    });
+    if (t < 40.8) {
+      const k = P(t, 37.9, 38.35);
+      MS.show({ x: 960, y: 1060 + (1 - BACK(k)) * 220, s: 0.62, look: [0.7, -0.7], blink: blinkAt(t, 0.7), happy: E(t, 39.5, 0.2), o: clamp(k * 3) * (1 - E(t, 40.5, 0.3)) });
+    }
+  };
+}
+
+/* ---------- S10 · "Introducing, Trackademia." ---------- */
+const S10 = scene(40.95, 44.35, "#FFFFFF");
+{
+  const rays = div(S10.el, abs({ left: "-600px", top: "-1000px", width: "3120px", height: "3120px", background: `repeating-conic-gradient(from 0deg at 50% 50%, rgba(37,99,235,.07) 0deg 8deg, transparent 8deg 20deg)`, maskImage: "radial-gradient(closest-side, #000 30%, transparent)", WebkitMaskImage: "radial-gradient(closest-side, #000 30%, transparent)" }));
+  div(S10.el, abs({ left: "460px", top: "140px", width: "1000px", height: "800px", background: "radial-gradient(closest-side, rgba(96,165,250,.35), transparent)" }));
+  const shock = div(S10.el, abs({ left: "960px", top: "560px", width: "200px", height: "200px", marginLeft: "-100px", marginTop: "-100px", borderRadius: "50%", border: `5px solid ${C.sky}`, opacity: 0 }));
+  const intro = K(S10.el, "Introducing,", { left: "0", right: "0", top: "250px", fontSize: "70px", fontWeight: "700", color: C.body, letterSpacing: "-0.02em" });
+  const lock = div(S10.el, abs({ left: "0", top: "0", width: "1920px", height: "1080px" }));
+  const logo = div(lock, abs({ left: "0", top: "0" }), logoSvg(300, "I", C.navy, C.cobalt));
+  const wm = wordmarkLetters(lock, 190);
+  S(wm, { position: "absolute", left: "0", top: "0" });
+  const shine = div(lock, abs({ left: "0", top: "0", width: "300px", height: "260px", background: "linear-gradient(100deg, transparent, rgba(255,255,255,.85), transparent)", mixBlendMode: "overlay", opacity: 0 }));
+  const conf = [];
+  const rc = rng(9);
+  for (let i = 0; i < 46; i++) conf.push({ e: div(S10.el, abs({ left: "960px", top: "560px", width: 14 + rc() * 16 + "px", height: 10 + rc() * 12 + "px", borderRadius: rc() > 0.5 ? "50%" : "4px", background: PAL[i % 8], opacity: 0 })), a: rc() * Math.PI * 2, v: 600 + rc() * 900, sp: (rc() - 0.5) * 900 });
+  S10.r = (t) => {
+    const s0 = S10.el.querySelector("#Is0"), s1 = S10.el.querySelector("#Is1"), bd = S10.el.querySelector("#Ibody");
+    s0.style.transform = `scaleY(${BACK(P(t, 41.05, 41.35))})`;
+    s1.style.transform = `scaleY(${BACK(P(t, 41.2, 41.5))})`;
+    const bk = P(t, 41.32, 41.75);
+    bd.style.transform = `scale(${lerp(0.2, 1, BACK(bk))})`; bd.style.opacity = clamp(bk * 4);
+    Kanim(intro, t, vt("v09", 0), { style: "rise", out: 43.9 });
+    // lockup
+    const wmW = wm.offsetWidth, wmH = wm.offsetHeight;
+    const m = E(t, 42.3, 0.6, IO);
+    const lh = lerp(300, 200, m), lw = lh * 222 / 192;
+    const total = lw + 40 + wmW;
+    const lx = lerp(960 - 300 * 222 / 192 / 2, 960 - total / 2, m), ly = lerp(410, 470, m);
+    logo.style.transform = `translate(${lx}px,${ly}px) scale(${lh / 300})`; logo.style.transformOrigin = "0 0";
+    S(wm, { left: lx + lw + 40 + "px", top: ly + lh - wmH * 0.92 + "px" });
+    wm.letters.forEach((L, i) => { const k = E(t, 42.45 + i * 0.045, 0.5, BACK); fx(L, { o: clamp(k * 3), y: (1 - k) * 80, r: (1 - k) * 12 }); });
+    fx(shine, { o: P(t, 43.0, 43.1) * (1 - P(t, 43.6, 43.8)), x: lerp(lx, lx + total, P(t, 43.0, 43.8)), y: ly - 20, extra: "skewX(-15deg)" });
+    const out = E(t, 43.95, 0.4, EIN);
+    lock.style.transform = `translateY(${-out * 60}px) scale(${1 - out * 0.15})`; lock.style.opacity = 1 - out;
+    rays.style.transform = `rotate(${t * 6}deg)`; rays.style.opacity = E(t, 41.2, 0.5);
+    const sk = P(t, 41.35, 42.0); fx(shock, { o: sk > 0 ? (1 - sk) * 0.6 : 0, s: 0.5 + EASE(sk) * 6 });
+    conf.forEach((c) => {
+      const u = t - 41.4; if (u < 0) { c.e.style.opacity = 0; return; }
+      const x = Math.cos(c.a) * c.v * u, y = Math.sin(c.a) * c.v * u + 900 * u * u;
+      fx(c.e, { o: clamp(1 - u / 1.6), x, y, r: c.sp * u });
+    });
+  };
+}
+
+/* ---------- S11 · "Your academic life, organized in one place." — orbit kartu ---------- */
+const CARD = { x: 790, y: 170, w: 1030, h: 579 };     // posisi kartu di intro demo
+const S11 = scene(44.0, 48.7, C.canvas);
+{
+  dotsBg(S11.el);
+  const t1 = K(S11.el, "Your academic life, / organized in *one place.*", { left: "0", right: "0", top: "420px", fontSize: "110px", zIndex: 2000, textShadow: "0 0 40px #F4F8FF, 0 0 18px #F4F8FF" });
+  const ORB = [["dashboard", "Dashboard"], ["tugas", "Tugas"], ["jadwal", "Jadwal"], ["myfile", "My File"], ["focus", "Focus Timer"], ["notif", "Pengingat"], ["wrapped", "Wrapped"], ["upload", "Upload"]];
+  const cards = ORB.map(([img, lab], i) => {
+    const c = div(S11.el, abs({ left: "0", top: "0", width: "440px", height: "248px", borderRadius: "24px", overflow: "hidden", boxShadow: SHADOW, background: C.night }));
+    el("img", { width: "100%", height: "100%", objectFit: "cover", display: "block" }, "", c).src = `assets/app-dark/${img}.png`;
+    const l = div(S11.el, abs({ left: "0", top: "0", padding: "10px 20px", borderRadius: "999px", background: "#fff", boxShadow: SHADOW, fontWeight: "700", fontSize: "24px", whiteSpace: "nowrap" }), `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${PAL[i]};margin-right:10px"></span>${lab}`);
+    return { c, l, i };
+  });
+  S11.r = (t) => {
+    wipeIn(S11, t, 960, 560, 0.55);
+    Kanim(t1, t, vt("v10"), { style: "pop", out: 47.1, outStyle: "up" });
+    const conv = E(t, 47.0, 0.95, IO);
+    cards.forEach(({ c, l, i }) => {
+      const k = E(t, 44.15 + i * 0.07, 0.6, BACK);
+      const a = (i / cards.length) * Math.PI * 2 + (t - 44) * 0.42;
+      const depth = Math.sin(a);                 // -1 belakang … 1 depan
+      const s = lerp(0.62, 1.08, (depth + 1) / 2) * lerp(0.3, 1, k);
+      let x = 960 + Math.cos(a) * 760 - 220, y = 520 + depth * 300 - 124;
+      // konvergen ke kartu demo
+      const tw = CARD.w / 440;
+      const fx_ = lerp(x, CARD.x + (CARD.w - 440) / 2, conv), fy = lerp(y, CARD.y + (CARD.h - 248) / 2, conv);
+      const fs = lerp(s, tw, conv);
+      c.style.transform = `translate(${fx_}px,${fy}px) scale(${fs}) rotate(${(1 - conv) * Math.cos(a) * 6}deg)`;
+      c.style.opacity = clamp(k * 3) * (i === 1 ? 1 : 1 - P(t, 47.7, 47.95));
+      c.style.zIndex = i === 1 && conv > 0.5 ? 900 : Math.round((depth + 1) * 200) + (depth > 0 ? 400 : 0);
+      c.style.filter = depth < -0.3 && conv < 0.5 ? `blur(${(-depth - 0.3) * 4}px)` : "none";
+      c.style.borderRadius = lerp(24, 30 / tw, conv) + "px";
+      l.style.transform = `translate(${fx_ + 220 - 80}px,${fy + 248 * fs / 2 + 124 + 10}px) scale(${s})`;
+      l.style.opacity = clamp(k * 3) * (1 - conv * 3);
+      l.style.zIndex = c.style.zIndex;
+    });
+  };
+}
+</script>
+<script>
+/* =====================================================================
+   BABAK 3 — DEMO (48 – 84 dtk): daftar fitur ber-titik aktif + kartu UI
+   (gaya "Ads / Socials / Emails / SEO"), lalu kartu membesar full screen:
+   kamera di dalam screenshot asli, kursor, coretan tangan, stempel,
+   toggle, toast, subtitle pill.
+   ===================================================================== */
+const DM = scene(47.95, 84.1, C.canvas);
+const SW = 2880, SH = 1620;
+const DEMO = {};
+{
+  dotsBg(DM.el);
+  // daftar fitur (kiri)
+  const listBox = div(DM.el, abs({ left: "150px", top: "0" }));
+  const NAMES = ["Tasks", "Reminders", "Files", "Schedule", "Ready"];
+  const items = NAMES.map((n, i) => div(listBox, abs({ left: "0", top: i * 150 + "px", fontWeight: "800", fontSize: "112px", letterSpacing: "-0.05em", whiteSpace: "nowrap", lineHeight: "1" }), n));
+  const dot = div(DM.el, abs({ left: "78px", top: "0", width: "40px", height: "40px", borderRadius: "50%", background: IRI, boxShadow: "0 0 0 10px rgba(96,165,250,.18)" }));
+  // viewport kartu → full screen
+  const vp = div(DM.el, abs({ left: "0", top: "0", overflow: "hidden", isolation: "isolate", background: C.night, boxShadow: "0 50px 120px rgba(37,99,235,.28), 0 10px 30px rgba(11,21,48,.18)" }));
+  const IM = {};
+  ["tugas", "tugas-detail", "dashboard", "notif", "myfile", "upload", "jadwal-grid", "jadwal-detail", "landing", "focus", "wrapped"].forEach((n) => {
+    IM[n] = el("img", abs({ left: "0", top: "0", width: SW + "px", height: SH + "px", transformOrigin: "0 0", opacity: 0, display: "none" }), "", vp);
+    IM[n].src = `assets/app-dark/${n}.png`;
+  });
+  const ann = div(vp, abs({ left: "0", top: "0", width: "1920px", height: "1080px", pointerEvents: "none", zIndex: 5 }));
+  const sc1 = scribble(ann, C.amber, 8), sc2 = scribble(ann, C.sky, 8);
+  const label = div(ann, abs({ left: "0", top: "0", fontFamily: "Caveat", fontWeight: "700", fontSize: "58px", color: "#FDE68A", whiteSpace: "nowrap", textShadow: "0 4px 18px rgba(0,0,0,.6)", opacity: 0 }));
+  const cur = div(ann, abs({ left: "0", top: "0", width: "56px", height: "56px", filter: "drop-shadow(0 8px 14px rgba(0,0,0,.55))", opacity: 0 }), cursorSvg);
+  const rip = div(ann, abs({ left: "0", top: "0", width: "130px", height: "130px", marginLeft: "-65px", marginTop: "-65px", borderRadius: "50%", border: `5px solid ${C.sky}`, opacity: 0 }));
+  const stp = stamp(ann, "", C.rose);
+  const ball = div(ann, abs({ left: "0", top: "0", width: "260px", height: "260px", marginLeft: "-130px", marginTop: "-130px", borderRadius: "50%", background: "radial-gradient(circle at 35% 30%, #93C5FD, #2563EB 55%, #1E3A8A)", boxShadow: "0 30px 80px rgba(37,99,235,.6)", display: "grid", placeItems: "center", color: "#fff", opacity: 0 }), `<div class="mono" style="font-size:84px;font-weight:700">0%</div>`);
+  // overlay di atas viewport
+  const top = div(DM.el, abs({ left: "60px", top: "50px", display: "flex", alignItems: "center", gap: "14px", padding: "14px 26px 14px 18px", borderRadius: "999px", background: "rgba(255,255,255,.95)", boxShadow: SHADOW, fontWeight: "800", fontSize: "28px", opacity: 0 }));
+  const capBox = div(DM.el, abs({ left: "0", right: "0", top: "930px", textAlign: "center" }));
+  const cap = div(capBox, { display: "inline-block", padding: "20px 38px", borderRadius: "999px", background: "rgba(255,255,255,.96)", boxShadow: "0 24px 60px rgba(2,6,23,.45)", fontWeight: "700", fontSize: "40px", letterSpacing: "-0.02em", whiteSpace: "nowrap", opacity: 0 });
+  const toasts = [0, 1].map(() => div(DM.el, abs({ left: "70px", top: "0", width: "640px", padding: "22px 26px", borderRadius: "28px", background: "#fff", boxShadow: "0 30px 70px rgba(2,6,23,.45)", display: "flex", gap: "18px", alignItems: "center", opacity: 0 })));
+  toasts[0].innerHTML = `<div style="width:70px;height:70px;border-radius:20px;background:${C.amber};color:#fff;display:grid;place-items:center;flex:none">${ic.bell(36)}</div><div><div style="font-size:20px;color:${C.subtle};font-weight:600">Trackademia · Pengingat H-1</div><div style="font-size:28px;font-weight:800;margin-top:2px">Lab 09 — tenggat besok 23.59</div></div>`;
+  toasts[1].innerHTML = `<div style="width:70px;height:70px;border-radius:20px;background:${C.rose};color:#fff;display:grid;place-items:center;flex:none">${ic.bell(36)}</div><div><div style="font-size:20px;color:${C.subtle};font-weight:600">Trackademia · Pengingat H-3</div><div style="font-size:28px;font-weight:800;margin-top:2px">Laporan Praktikum 4 — 3 hari lagi</div></div>`;
+  const tg = toggle(DM.el, "Sinkron Google Calendar", { left: "70px", top: "150px", opacity: 0 });
+  const drive = div(DM.el, abs({ left: "1130px", top: "110px", padding: "22px 32px", borderRadius: "999px", background: "#fff", boxShadow: SHADOW, display: "flex", alignItems: "center", gap: "16px", fontWeight: "800", fontSize: "36px", opacity: 0 }), `<span style="width:54px;height:54px;border-radius:50%;background:${C.emerald};color:#fff;display:grid;place-items:center">${ic.check(30, 3.2)}</span>Tersalin ke Google Drive`);
+  const chips = [["Kalkulus", C.cobalt], ["Basis Data", C.violet], ["DDP", C.teal], ["Fisika Dasar", C.amber]].map(([n, c]) => div(DM.el, abs({ left: "0", top: "0", padding: "16px 30px", borderRadius: "999px", background: c, color: "#fff", fontWeight: "800", fontSize: "34px", boxShadow: `0 20px 40px ${c}66`, whiteSpace: "nowrap", opacity: 0 }), n));
+  // jeda "No templates. No setup."
+  const ns = div(DM.el, abs({ inset: "0", background: C.cobalt, opacity: 0 }));
+  div(ns, abs({ inset: "0", background: "radial-gradient(900px 700px at 25% 20%, rgba(56,189,248,.45), transparent 70%), radial-gradient(900px 700px at 85% 90%, rgba(124,58,237,.5), transparent 70%)" }));
+  const wire = [[180, 180, -10], [1440, 140, 8], [240, 700, 6], [1480, 690, -7], [820, 820, 4]].map(([x, y, r]) => {
+    const w = div(ns, abs({ left: x + "px", top: y + "px", width: "300px", height: "210px", borderRadius: "22px", background: "rgba(255,255,255,.14)", border: "2px dashed rgba(255,255,255,.5)", padding: "22px" }),
+      `<div style="height:18px;width:60%;border-radius:9px;background:rgba(255,255,255,.5)"></div><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:20px">${"<div style='height:46px;border-radius:10px;background:rgba(255,255,255,.25)'></div>".repeat(6)}</div>`);
+    w.r = r; w.x = div(w, abs({ right: "-26px", top: "-26px", width: "76px", height: "76px", borderRadius: "50%", background: C.rose, color: "#fff", display: "grid", placeItems: "center", boxShadow: "0 10px 30px rgba(225,29,72,.5)" }), ic.x(40));
+    return w;
+  });
+  const nt1 = K(ns, "No *templates.*", { left: "0", right: "0", top: "300px", fontSize: "170px", color: "#fff" }, { accent: "#BAE6FD" });
+  const nt2 = K(ns, "No *setup.*", { left: "0", right: "0", top: "520px", fontSize: "170px", color: "#fff" }, { accent: "#BAE6FD" });
+  const conf = []; const rc = rng(21);
+  for (let i = 0; i < 60; i++) conf.push({ e: div(DM.el, abs({ left: "960px", top: "620px", width: 14 + rc() * 18 + "px", height: 10 + rc() * 12 + "px", borderRadius: rc() > 0.5 ? "50%" : "4px", background: PAL[i % 8], opacity: 0 })), a: -Math.PI * (0.1 + rc() * 0.8), v: 900 + rc() * 900, sp: (rc() - 0.5) * 900 });
+
+  /* ---------- bab ---------- */
+  const CH = [
+    { a: 47.95, b: 55.2, full: [48.95, 54.55], id: "v11",
+      shots: [["tugas", 0], ["tugas-detail", 51.9]],
+      view: [[48.95, 1440, 810, 1], [49.7, 1440, 810, 1.1], [50.2, 2250, 850, 1.5], [50.9, 2250, 850, 1.55], [51.35, 1150, 1300, 1.5], [51.6, 1150, 1330, 1.55], [51.9, 2342, 820, 1.35], [53.0, 2342, 1040, 1.8], [55.2, 2342, 1090, 1.9]],
+      cursor: [[50.1, 2500, 560], [50.6, 2380, 800], [51.3, 880, 1392], [51.6, 880, 1392], [52.6, 2150, 1180], [54.5, 2250, 1260]], clicks: [51.6],
+      marks: [{ k: "sc", a: 50.25, b: 51.0, r: [2130, 650, 2480, 1050], lab: "deadline terdekat di atas", lx: -620, ly: 10 },
+        { k: "ball", a: 52.7, b: 54.4, at: [1560, 1000], to: 25, lab: "progres dari subtugas" }, { k: "sc2", a: 52.9, b: 54.4, r: [1860, 800, 2840, 1290] }] },
+    { a: 55.2, b: 61.9, full: [56.05, 61.25], id: "v12",
+      shots: [["dashboard", 0], ["notif", 58.6]],
+      view: [[56.05, 1440, 810, 1], [56.9, 1440, 810, 1.08], [57.5, 1705, 1180, 1.5], [58.3, 1705, 1180, 1.55], [58.6, 2100, 700, 1.3], [59.5, 2440, 640, 1.8], [61.9, 2440, 660, 1.9]],
+      cursor: [[57.1, 1600, 700], [57.6, 1230, 1260], [58.15, 2685, 82], [58.45, 2685, 82], [59.6, 2300, 760], [61.2, 2360, 800]], clicks: [58.45],
+      marks: [{ k: "sc", a: 57.5, b: 58.4, r: [580, 1135, 2835, 1420] }, { k: "stamp", a: 57.85, b: 58.45, at: [560, 470], txt: "1 TERLAMBAT", rot: -8 },
+        { k: "sc2", a: 59.55, b: 61.0, r: [2045, 372, 2840, 1004], lab: "pengingat H-3 & H-1", lx: -760, ly: -60 }, { k: "toast", a: 59.45, b: 61.15 }] },
+    { a: 61.9, b: 68.3, full: [62.6, 67.75], id: "v13",
+      shots: [["myfile", 0], ["upload", 63.25], ["myfile", 66.2]],
+      view: [[62.6, 1440, 810, 1], [62.75, 1440, 810, 1], [63.1, 2250, 600, 1.25], [63.25, 2342, 900, 1.45], [64.2, 2342, 1060, 1.85], [66.18, 2342, 1110, 1.95], [66.2, 1440, 810, 1.05], [66.9, 1180, 1020, 1.5], [68.3, 1180, 1040, 1.55]],
+      cursor: [[62.7, 1700, 700], [63.0, 2706, 293], [63.25, 2706, 293], [63.4, 2600, 600], [64.0, 1985, 882], [64.4, 1985, 882], [65.6, 2400, 1250], [66.1, 2420, 1280]], clicks: [63.05, 64.25],
+      marks: [{ k: "chips", a: 64.45, b: 66.1 }, { k: "sc", a: 64.6, b: 66.1, r: [1880, 790, 2810, 1020] }, { k: "lab", a: 64.9, b: 66.1, at: [70, 760], txt: "tag matkul & tipe" },
+        { k: "sc2", a: 66.75, b: 67.9, r: [605, 790, 1660, 1480], lab: "Academic Tracker / semester / matkul", lx: 0, ly: -96 }, { k: "drive", a: 66.6, b: 67.95 }] },
+    { a: 68.3, b: 73.7, full: [69.0, 73.15], id: "v14",
+      shots: [["jadwal-grid", 0], ["jadwal-detail", 71.0]],
+      view: [[69.0, 1700, 760, 1], [69.15, 1700, 760, 1], [69.8, 2280, 420, 1.45], [70.6, 2050, 520, 1.3], [71.0, 2342, 820, 1.4], [71.9, 2400, 1000, 1.85], [73.7, 2400, 1010, 1.95]],
+      cursor: [[69.3, 1700, 800], [69.9, 2610, 300], [70.55, 1761, 525], [70.85, 1761, 525], [71.9, 2465, 1012], [72.3, 2465, 1012]], clicks: [70.85, 72.3],
+      marks: [{ k: "sc", a: 69.85, b: 70.8, r: [2400, 175, 2810, 490] }, { k: "stamp", a: 70.1, b: 70.8, at: [1300, 380], txt: "BENTROK!", rot: -10 },
+        { k: "sc2", a: 71.9, b: 73.1, r: [2003, 924, 2812, 1100] }, { k: "toggle", a: 72.0, b: 73.15, on: 72.35 }] },
+    { a: 73.7, b: 84.1, full: [74.35, 84.1], id: "v15",
+      shots: [["landing", 0], ["focus", 77.75], ["wrapped", 81.55]],
+      view: [[74.35, 1440, 810, 1], [75.2, 1440, 810, 1.1], [76.0, 1240, 1300, 1.7], [76.9, 1240, 1380, 1.9], [77.75, 1440, 810, 1.0], [79.3, 1440, 810, 1.0], [80.4, 1350, 1330, 1.35], [81.54, 1380, 1350, 1.45], [81.55, 1440, 810, 1.0], [84.1, 1000, 960, 1.3]],
+      cursor: [[75.3, 1900, 900], [76.1, 1240, 1425], [76.5, 1240, 1425]], clicks: [76.45],
+      marks: [{ k: "sc", a: 75.9, b: 77.3, r: [965, 1372, 1500, 1478], lab: "tanpa password baru", lx: 40, ly: -100 }, { k: "ns", a: 77.45, b: 79.55 },
+        { k: "lab", a: 80.0, b: 81.4, at: [300, 200], txt: "fokus 25 menit, tanpa distraksi" }, { k: "conf", a: 81.65, b: 84 }, { k: "lab", a: 82.0, b: 84, at: [1180, 200], txt: "cerita satu semestermu ✨" }] },
+  ];
+  /* ---- gerak halus: kamera = pegas teredam kritis yang mengikuti jalur kunci (lag alami operator kamera),
+     zoom di ruang log; kursor = kurva minimum-jerk melengkung; ganti halaman = crossfade + dorong ---- */
+  const linTrack = (keys) => track(keys.map((k) => [k[0], k[1], k[2], Math.log(k[3])]), (x) => x);
+  const camAt = (sh, t) => {
+    const t0 = sh.t0, W = 5.2, dt = 1 / 240;
+    let p = sh.tr(t0).slice(), v = [0, 0, 0];
+    for (let s = t0 + dt; s <= t; s += dt) {
+      const g = sh.tr(s);
+      for (let j = 0; j < 3; j++) { const a = W * W * (g[j] - p[j]) - 2 * W * v[j]; v[j] += a * dt; p[j] += v[j] * dt; }
+    }
+    return p;
+  };
+  const MJ = (x) => x * x * x * (10 - 15 * x + 6 * x * x);
+  const cursorPath = (keys) => (t) => {
+    if (t <= keys[0][0]) return keys[0].slice(1);
+    for (let i = 0; i < keys.length - 1; i++) {
+      const a = keys[i], b = keys[i + 1];
+      if (t > b[0]) continue;
+      const dx = b[1] - a[1], dy = b[2] - a[2], d = Math.hypot(dx, dy);
+      if (d < 1) { const w = (t - a[0]) * 2.3; return [a[1] + Math.sin(w) * 3, a[2] + Math.cos(w * 1.3) * 2]; }   // diam: getar mikro tangan
+      const u = MJ(P(t, a[0], b[0])), bend = Math.sin(Math.PI * u) * Math.min(d * 0.14, 140) * (i % 2 ? 1 : -1);
+      return [a[1] + dx * u - (dy / d) * bend, a[2] + dy * u + (dx / d) * bend];
+    }
+    return keys[keys.length - 1].slice(1);
+  };
+  const SHOTS = [];
+  CH.forEach((c, ci) => c.shots.forEach(([n, at], j) => {
+    const start = j === 0 ? c.a : at, end = j < c.shots.length - 1 ? c.shots[j + 1][1] : c.b;
+    const keys = c.view.filter((k) => k[0] >= start - 1e-6 && k[0] < end - 1e-6);
+    const tr = linTrack(keys.length ? keys : [c.view[0]]);
+    SHOTS.push({ n, start, ci, c, tr, t0: Math.max(start, keys.length ? keys[0][0] : start) });
+  }));
+  CH.forEach((c) => {
+    c.curT = cursorPath(c.cursor);
+    // subtitle per potongan ≤ 7 kata
+    const ws = VO[c.id].text.replace(/\|/g, " ").split(/\s+/).filter(Boolean), ts = vt(c.id);
+    c.chunks = [];
+    let cur = [];
+    ws.forEach((w, i) => { cur.push([w, ts[i]]); if (cur.length >= 7 || /[.,?!]$/.test(w) && cur.length >= 3 || i === ws.length - 1) { c.chunks.push(cur); cur = []; } });
+  });
+  DEMO.CH = CH;
+  const KEYW = /^(task|subtask|deadline|list|dashboard|due|late|reminders|upload|course|organized|Drive|schedule|clashes|syncs|Calendar|SSO|ready|focus|Wrapped)/i;
+
+  DM.r = (t) => {
+    const ci = Math.max(0, CH.findIndex((c) => t < c.b)), c = CH[ci < 0 ? CH.length - 1 : ci];
+    // --- daftar ---
+    const act = ci + (t > c.b - 0.25 && ci < 4 ? E(t, c.b - 0.25, 0.5, IO) : 0);
+    listBox.style.transform = `translateY(${540 - 56 - act * 150}px)`;
+    items.forEach((it, i) => { const d = Math.abs(i - act); it.style.color = d < 0.5 ? C.ink : "#C3CDE3"; it.style.transform = `scale(${1 - Math.min(d, 1) * 0.12})`; it.style.transformOrigin = "0 50%"; it.style.opacity = 1 - Math.min(1, d * 0.45); });
+    fx(dot, { y: 540 - 20, s: 1 + Math.sin(t * 5) * 0.08 });
+    // --- full screen? ---
+    const ex = E(t, c.full[0], 0.6, IO) * (ci < 4 ? 1 - E(t, c.full[1], 0.55, IO) : 1);
+    const listO = 1 - ex;
+    const li = E(t, 47.95, 0.6);
+    listBox.style.opacity = listO * li; dot.style.opacity = listO * li;
+    listBox.style.marginLeft = -ex * 400 - (1 - li) * 300 + "px";
+    const X = lerp(CARD.x, 0, ex), Y = lerp(CARD.y, 0, ex), Wv = lerp(CARD.w, 1920, ex), Hv = lerp(CARD.h, 1080, ex);
+    S(vp, { left: X + "px", top: Y + "px", width: Wv + "px", height: Hv + "px", borderRadius: lerp(30, 0, ex) + "px" });
+    // --- kamera (pegas) + crossfade antar halaman ---
+    const exAt = (cc, k, tt) => E(tt, cc.full[0], 0.6, IO) * (k < 4 ? 1 - E(tt, cc.full[1], 0.55, IO) : 1);
+    const camXf = (sh, tt, exv) => {
+      const [cx0, cy0, lz] = camAt(sh, Math.max(tt, sh.t0));
+      const W_ = lerp(CARD.w, 1920, exv), H_ = lerp(CARD.h, 1080, exv);
+      const sc_ = (W_ / SW) * lerp(1, Math.exp(lz), exv);
+      // goyangan genggam sangat halus (layar ±4 px)
+      const cx = cx0 + noise1(tt * 0.55, 3) * 4 / sc_, cy = cy0 + noise1(tt * 0.5, 7) * 3 / sc_;
+      return { sc: sc_, tx: clamp(W_ / 2 - cx * sc_, W_ - SW * sc_, 0), ty: clamp(H_ / 2 - cy * sc_, H_ - SH * sc_, 0), W: W_, H: H_ };
+    };
+    let si = 0; SHOTS.forEach((s, i) => { if (t >= s.start) si = i; });
+    const shN = SHOTS[si], shP = si > 0 ? SHOTS[si - 1] : null;
+    const XF = camXf(shN, t, ex), { sc, tx, ty } = XF;
+    const toS = (x, y) => [x * sc + tx, y * sc + ty];
+    const active = shN.n;
+    const trn = shP ? P(t, shN.start, shN.start + 0.55) : 1;
+    const put = (im, xf, m, o, z, blur) => {
+      const s2 = xf.sc * m, tx2 = Wv / 2 + (xf.tx - xf.W / 2) * m , ty2 = Hv / 2 + (xf.ty - xf.H / 2) * m;
+      S(im, { display: "block", opacity: o, zIndex: z, transform: `translate(${tx2}px,${ty2}px) scale(${s2})`, filter: blur > 0.2 ? `blur(${blur}px)` : "none" });
+    };
+    Object.values(IM).forEach((im) => (im.style.display = "none"));
+    if (trn < 1 && shP.n !== shN.n) {
+      const xo = camXf(shP, shN.start, exAt(shP.c, shP.ci, shN.start));
+      xo.W = Wv; xo.H = Hv;
+      put(IM[shP.n], xo, 1 + 0.07 * IO(trn), 1, 1, 8 * trn);
+    }
+    put(IM[shN.n], XF, lerp(1.06, 1, EASE(trn)), IO(clamp(trn * 1.4)), 2, (1 - EASE(trn)) * 6);
+    vp.style.filter = "none";
+    // --- kursor ---
+    const c0 = c.cursor[0][0], c1 = c.cursor[c.cursor.length - 1][0];
+    const [ux, uy] = c.curT(t), [px, py] = toS(ux, uy);
+    let press = 0; c.clicks.forEach((k) => { if (t >= k && t < k + 0.25) press = Math.sin(P(t, k, k + 0.25) * Math.PI); });
+    fx(cur, { o: ex * (t > c0 - 0.3 && t < c1 + 0.5 ? Math.min(E(t, c0 - 0.3, 0.3), 1 - E(t, c1 + 0.1, 0.4)) : 0), x: px - 10, y: py - 6, s: 1 - press * 0.22 });
+    let rp = 0, rx = 0, ry = 0; c.clicks.forEach((k) => { if (t >= k && t < k + 0.6) { rp = P(t, k, k + 0.6); [rx, ry] = toS(...c.curT(k)); } });
+    S(rip, { left: rx + "px", top: ry + "px" }); fx(rip, { o: rp > 0 ? 1 - rp : 0, s: 0.3 + rp * 1.4 });
+    // --- tanda ---
+    sc1.set(0, 0, 0, 0, 0); sc2.set(0, 0, 0, 0, 0); label.style.opacity = 0; stp.style.opacity = 0; ball.style.opacity = 0;
+    toasts.forEach((e) => (e.style.opacity = 0)); tg.style.opacity = 0; drive.style.opacity = 0; chips.forEach((e) => (e.style.opacity = 0)); ns.style.opacity = 0;
+    conf.forEach((q) => (q.e.style.opacity = 0));
+    const showLabel = (txt, x, y, k) => { label.textContent = txt; fx(label, { o: clamp(k), x: clamp(x, 40, 1880 - txt.length * 24), y: clamp(y, 40, 980) + (1 - clamp(k)) * 16, r: -3 }); };
+    c.marks.forEach((m) => {
+      if (t < m.a - 0.05 || t > m.b + 0.35) return;
+      const kin = E(t, m.a, 0.45), kout = 1 - E(t, m.b, 0.3), k = kin * kout;
+      if (m.k === "sc" || m.k === "sc2") {
+        const [a1, b1] = toS(m.r[0], m.r[1]), [a2, b2] = toS(m.r[2], m.r[3]);
+        (m.k === "sc" ? sc1 : sc2).set(a1, b1, a2, b2, E(t, m.a, 0.55, IO) * kout, m.a * 10);
+        if (m.lab) showLabel(m.lab, a1 + (m.lx || 0), (m.ly || 0) < 0 ? b1 + m.ly : b2 + (m.ly || 20), k);
+      } else if (m.k === "stamp") { stp.textContent = m.txt; S(stp, { left: m.at[0] + "px", top: m.at[1] + "px" }); stampFx(stp, t, m.a, m.rot); stp.style.opacity = parseFloat(stp.style.opacity) * kout; }
+      else if (m.k === "ball") { const [bx, by] = toS(...m.at); S(ball, { left: bx + "px", top: by + "px" }); const kb = E(t, m.a, 0.5, BACK); fx(ball, { o: clamp(kb * 3) * kout, s: kb }); ball.firstChild.textContent = Math.round(m.to * E(t, m.a + 0.2, 0.9, IO)) + "%"; showLabel(m.lab, bx - 260, by + 150, k); }
+      else if (m.k === "toast") toasts.forEach((e, i) => { const kk = E(t, m.a + i * 0.45, 0.5, BACK); fx(e, { o: clamp(kk * 3) * kout, x: (1 - kk) * -500, y: 380 + i * 150 }); });
+      else if (m.k === "toggle") { fx(tg, { o: k, y: 560 + (1 - kin) * 40, s: 0.9 + 0.1 * kin }); tg.set(E(t, m.on, 0.35)); }
+      else if (m.k === "drive") { const kk = E(t, m.a, 0.5, BACK); fx(drive, { o: clamp(kk * 3) * kout, y: (1 - kk) * -60, s: lerp(0.7, 1, kk) }); }
+      else if (m.k === "chips") chips.forEach((e, i) => {
+        const kk = E(t, m.a + i * 0.16, 0.55, BACK);
+        const txc = 70, tyc = 330 + i * 100;
+        fx(e, { o: clamp(kk * 3) * kout, x: lerp(-400, txc, kk), y: lerp(1200, tyc, kk), r: (1 - kk) * -30 + Math.sin(t * 3 + i) * 2, s: lerp(1.4, 1, kk) });
+      });
+      else if (m.k === "lab") showLabel(m.txt, m.at[0], m.at[1], k);
+      else if (m.k === "conf") conf.forEach((q) => { const u = t - m.a; if (u < 0) return; fx(q.e, { o: clamp(1 - u / 2), x: Math.cos(q.a) * q.v * u, y: Math.sin(q.a) * q.v * u + 1100 * u * u, r: q.sp * u }); });
+      else if (m.k === "ns") {
+        // masuk: lingkaran membesar dari titik klik; keluar: panel naik membuka Focus Timer di bawahnya
+        const kin_ = E(t, m.a, 0.55, IO), kout_ = E(t, m.b - 0.55, 0.55, IO);
+        S(ns, { opacity: 1, clipPath: `circle(${kin_ * 1250}px at 960px 600px)`, transform: `translateY(${-kout_ * 1120}px)`, borderRadius: kout_ > 0 ? `0 0 ${kout_ * 80}px ${kout_ * 80}px` : "0" });
+        const tw = vt("v15", 1);
+        Kanim(nt1, t, tw.slice(0, 2), { style: "pop", dur: 0.35 });
+        Kanim(nt2, t, tw.slice(2), { style: "pop", dur: 0.35 });
+        wire.forEach((w, i) => { const kk = E(t, m.a + 0.1 + i * 0.07, 0.45, BACK); const xx = E(t, (i % 2 ? tw[2] : tw[0]) + 0.1 + i * 0.05, 0.3, BACK); fx(w, { o: clamp(kk * 3), s: kk, r: w.r + Math.sin(t * 2 + i) * 2, y: Math.sin(t * 1.6 + i) * 10 }); fx(w.x, { o: clamp(xx * 3), s: xx * 1 }); });
+      }
+    });
+    // --- label bab (atas kiri) ---
+    const tk = ex * (c.id === "v15" && t > 77.45 && t < 79.55 ? 0 : 1);
+    top.innerHTML = `<span style="width:30px;height:30px;border-radius:50%;background:${IRI}"></span><span class="mono" style="color:${C.subtle};font-size:22px">0${ci + 1}</span>${NAMES[ci]}`;
+    top.style.opacity = 0;
+    // --- subtitle ---
+    let ck = null; c.chunks.forEach((ch) => { if (t >= ch[0][1] - 0.1) ck = ch; });
+    if (ck && c.id === "v15" && ck[0][1] > 77.2 && ck[0][1] < 79.6) ck = null;   // potongan "No templates…" sudah tampil besar
+    const inNs = c.id === "v15" && t > 77.4 && t < 79.6;
+    capBox.style.top = active === "focus" ? "40px" : "930px";
+    if (ck && ex > 0.5 && !inNs) {
+      const st = ck[0][1] - 0.1, endT = ck[ck.length - 1][1] + 0.9;
+      cap.innerHTML = ck.map(([w, wt]) => `<span style="display:inline-block;margin:0 .14em;color:${t >= wt ? (KEYW.test(w) ? C.cobalt : C.ink) : "#C3CDE3"}">${w}</span>`).join("");
+      const kk = E(t, st, 0.3, BACK);
+      fx(cap, { o: clamp(kk * 3) * (1 - E(t, endT, 0.25)) * clamp((ex - 0.5) * 2), s: lerp(0.85, 1, kk), y: (1 - kk) * 30 });
+    } else cap.style.opacity = 0;
+    // --- maskot ---
+    if (t > 51.25 && t < 52.6) { const k = E(t, 51.25, 0.4, BACK) * (1 - E(t, 52.3, 0.3)); MS.show({ x: 1780, y: 1110 - k * 150, s: 0.7, look: [-0.8, -0.5], happy: E(t, 51.7, 0.15), r: -12 * k, o: 1 }); }
+    if (t > 81.7 && t < 84.1) { const h = hop(t, 81.9, 70, 0.45); const k = E(t, 81.7, 0.35, BACK); MS.show({ x: 1700, y: 1040 + (1 - k) * 220 + h.y, s: 0.8, sq: h.sq, happy: 1, o: 1 }); }
+  };
+}
+</script>
+<script>
+/* =====================================================================
+   BABAK 4 — TRANSFORMASI & PENUTUP (84 – 97.5 dtk)
+   ===================================================================== */
+
+/* ---------- S16 · "From scattered notes, to one clear system." ---------- */
+const S16 = scene(83.95, 89.1, C.canvas);
+{
+  dotsBg(S16.el);
+  const warm = div(S16.el, abs({ inset: "0", background: "radial-gradient(1200px 800px at 40% 60%, rgba(245,158,11,.16), transparent 70%)" }));
+  const t1 = K(S16.el, "From *scattered* notes,", { left: "0", right: "0", top: "90px", fontSize: "120px" }, { accent: C.rose });
+  const t2 = K(S16.el, "to one *clear* system.", { left: "0", right: "0", top: "90px", fontSize: "120px" });
+  const NOTE = [["tugas 3??", "amber"], ["kuis matdis", "rose"], ["lab 09", "sky"], ["lap. fisika", "emerald"], ["essay", "violet"], ["revisi PPT", "amber"], ["UTS mgg 8", "cobalt"], ["ERD jumat", "rose"], ["bab 2 basdat", "teal"], ["bawa jas lab", "indigo"]];
+  const TASK = [["Tugas 3 — DDP", C.violet, "Jum 23.59"], ["Kuis Graf & Pohon", C.indigo, "Sen 08.00"], ["Lab 09 — Polymorphism", C.teal, "Sel 23.59"], ["Laporan Praktikum 4", C.amber, "Rab 12.00"], ["Essay MPKT 1500 kata", C.emerald, "Kam 23.59"], ["Revisi slide presentasi", C.rose, "Jum 10.00"], ["Belajar UTS Kalkulus", C.cobalt, "Mgg 8"], ["ERD Sistem Perpustakaan", C.violet, "Jum 23.59"], ["Baca bab 2 Basis Data", C.skyp, "Sab"], ["Siapkan jas lab", C.teal, "Sel 07.00"]];
+  const r = rng(5);
+  const items = NOTE.map(([n, tint], i) => {
+    const sx = 200 + r() * 1400, sy = 330 + r() * 560, rot = (r() - 0.5) * 30;
+    const note = sticky(S16.el, n, TINT[tint], { left: "0", top: "0", width: "200px", height: "170px", fontSize: "36px" });
+    const [tn, tc, td] = TASK[i];
+    const col = i % 2, row = Math.floor(i / 2);
+    const tx = 210 + col * 770, ty = 320 + row * 128;
+    const card = div(S16.el, abs({ left: "0", top: "0", width: "730px", height: "104px", borderRadius: "24px", background: "#fff", boxShadow: SHADOW, display: "flex", alignItems: "center", gap: "18px", padding: "0 26px", opacity: 0 }),
+      `<span class="chk" style="width:46px;height:46px;border-radius:50%;border:3px solid ${C.line};display:grid;place-items:center;color:#fff;flex:none"></span><span style="width:12px;height:12px;border-radius:50%;background:${tc};flex:none"></span><span style="font-weight:700;font-size:28px;flex:1;white-space:nowrap">${tn}</span><span class="mono" style="font-size:20px;color:${C.subtle}">${td}</span>`);
+    return { note, card, sx, sy, rot, tx, ty, chk: card.querySelector(".chk") };
+  });
+  const bar = div(S16.el, abs({ left: "0", top: "0", width: "80px", height: "1080px", background: `linear-gradient(90deg, transparent, ${C.sky}, ${C.cobalt}, transparent)`, filter: "blur(6px)", opacity: 0 }));
+  S16.r = (t) => {
+    wipeIn(S16, t, 1700, 900, 0.55);
+    const w = vt("v16");
+    Kanim(t1, t, w.slice(0, 3), { style: "pop", out: 86.05 });
+    Kanim(t2, t, w.slice(3), { style: "pop", out: 88.75 });
+    const bx = lerp(-200, 2100, E(t, 86.15, 1.2, IO));
+    fx(bar, { o: t > 86.1 && t < 87.4 ? 1 : 0, x: bx });
+    warm.style.opacity = 1 - E(t, 86.2, 1.0);
+    items.forEach((it, i) => {
+      const ap = 84.1 + i * 0.08, k = E(t, ap, 0.5, BACK);
+      const conv = E(t, 86.15 + (it.sx + 300) / 2300 * 1.2, 0.5, IO);
+      const jit = (1 - conv) * (t > 84.6 ? 1 : 0);
+      const x = lerp(it.sx, it.tx, conv) + noise1(t * 9, i) * 6 * jit, y = lerp(it.sy, it.ty, conv) + noise1(t * 9, i + 3) * 6 * jit;
+      fx(it.note, { o: clamp(k * 3) * (1 - clamp(conv * 2)), x, y, r: it.rot * (1 - conv), s: lerp(0.4, 1, k) });
+      fx(it.card, { o: clamp(conv * 2 - 0.4), x: x - (it.tx - it.tx), y, s: lerp(0.6, 1, conv) });
+      const ck = E(t, 87.4 + i * 0.09, 0.3, BACK);
+      it.chk.style.background = ck > 0.5 ? C.cobalt : "transparent"; it.chk.style.borderColor = ck > 0.5 ? C.cobalt : C.line;
+      it.chk.innerHTML = ck > 0.5 ? ic.check(26, 3.4) : ""; it.chk.style.transform = `scale(${0.6 + 0.4 * ck})`;
+    });
+    S16.el.style.opacity = 1;
+  };
+}
+
+/* ---------- S17 · "Less chaos. More control." ---------- */
+const S17 = scene(89.0, 92.5, C.navy, 1);
+{
+  const grid = div(S17.el, abs({ inset: "0", backgroundImage: "linear-gradient(rgba(255,255,255,.08) 2px, transparent 2px), linear-gradient(90deg, rgba(255,255,255,.08) 2px, transparent 2px)", backgroundSize: "96px 96px", opacity: 0 }));
+  const glow = div(S17.el, abs({ inset: "0", background: "radial-gradient(900px 600px at 50% 45%, rgba(56,189,248,.45), transparent 70%)", opacity: 0 }));
+  const swirl = ["amber", "rose", "sky", "emerald", "violet", "amber", "rose", "teal"].map((c, i) => sticky(S17.el, "", TINT[c], { left: "0", top: "0", width: "150px", height: "130px" }));
+  const l1 = K(S17.el, "Less *chaos.*", { left: "0", right: "0", top: "370px", fontSize: "230px", color: "#fff" }, { accent: C.roseL });
+  const l2 = K(S17.el, "More *control.*", { left: "0", right: "0", top: "370px", fontSize: "230px", color: "#fff" }, { accent: "#BAE6FD" });
+  const conf = []; const rc = rng(41);
+  for (let i = 0; i < 60; i++) conf.push({ e: div(S17.el, abs({ left: "960px", top: "560px", width: 14 + rc() * 18 + "px", height: 10 + rc() * 12 + "px", borderRadius: rc() > 0.5 ? "50%" : "4px", background: ["#fff", "#BAE6FD", "#FDE68A", "#A7F3D0"][i % 4], opacity: 0 })), a: rc() * Math.PI * 2, v: 700 + rc() * 1000, sp: (rc() - 0.5) * 900 });
+  S17.r = (t) => {
+    const p2 = t >= 91.0;
+    S17.el.style.background = p2 ? C.cobalt : C.navy;
+    const w = vt("v17");
+    l1.style.display = p2 ? "none" : "block"; l2.style.display = p2 ? "block" : "none";
+    if (!p2) {
+      Kanim(l1, t, w.slice(0, 2), { style: "pop" });
+      l1.words.forEach((wd, i) => { wd.style.transform += ` translate(${noise1(t * 22, i) * 7}px, ${noise1(t * 19, i + 4) * 6}px) rotate(${noise1(t * 15, i + 8) * 2.5}deg)`; });
+      swirl.forEach((s, i) => { const a = i / swirl.length * Math.PI * 2 + (t - 89) * 2.4; const R = lerp(900, 120, E(t, 89.2, 1.7, EIN)); fx(s, { o: 1 - P(t, 90.7, 90.95), x: 960 - 75 + Math.cos(a) * R * 1.2, y: 560 - 65 + Math.sin(a) * R * 0.7, r: a * 40, s: lerp(1, 0.3, E(t, 89.2, 1.7, EIN)) }); });
+    } else {
+      swirl.forEach((s) => (s.style.opacity = 0));
+      Kanim(l2, t, w.slice(2), { style: "pop", dur: 0.35 });
+      grid.style.opacity = E(t, 91.0, 0.5); glow.style.opacity = E(t, 91.0, 0.4);
+      grid.style.transform = `scale(${lerp(1.2, 1, E(t, 91.0, 0.6))})`;
+      conf.forEach((q) => { const u = t - 91.05; fx(q.e, { o: clamp(1 - u / 1.5), x: Math.cos(q.a) * q.v * u, y: Math.sin(q.a) * q.v * u + 900 * u * u, r: q.sp * u }); });
+      const h = hop(t, 91.3, 90, 0.5), k = E(t, 91.1, 0.35, BACK);
+      MS.show({ x: 960, y: 1040 + (1 - k) * 260 + h.y, s: 0.8, sq: h.sq, happy: 1, o: 1 - E(t, 92.3, 0.2) });
+    }
+  };
+}
+
+/* ---------- S18 · end card ---------- */
+const S18 = scene(92.4, 97.5, "#FFFFFF", 1);
+{
+  dotsBg(S18.el);
+  div(S18.el, abs({ left: "360px", top: "100px", width: "1200px", height: "800px", background: "radial-gradient(closest-side, rgba(96,165,250,.28), transparent)" }));
+  const lock = div(S18.el, abs({ left: "0", top: "0", width: "1920px", height: "1080px" }));
+  const logo = div(lock, abs({ left: "0", top: "0", transformOrigin: "0 0" }), logoSvg(230, "E", C.navy, C.cobalt));
+  const wm = wordmarkLetters(lock, 168);
+  S(wm, { position: "absolute" });
+  const tag = K(S18.el, "Your academic life, *in* *one* *place.*", { left: "0", right: "0", top: "640px", fontSize: "64px", fontWeight: "700", letterSpacing: "-0.03em", color: C.body });
+  const sub = div(S18.el, abs({ left: "0", right: "0", top: "760px", textAlign: "center", fontSize: "24px", letterSpacing: ".3em", color: C.subtle, fontWeight: "600", opacity: 0 }), `<span class="mono">ACADEMIC TRACKER · UNTUK MAHASISWA UI</span>`);
+  const fade = div(S18.el, abs({ inset: "0", background: "#FFFFFF", opacity: 0 }));
+  S18.r = (t) => {
+    wipeIn(S18, t, 960, 1080, 0.55);
+    const s0 = S18.el.querySelector("#Es0"), s1 = S18.el.querySelector("#Es1"), bd = S18.el.querySelector("#Ebody");
+    s0.style.transform = `scaleY(${BACK(P(t, 92.7, 92.95))})`;
+    s1.style.transform = `scaleY(${BACK(P(t, 92.82, 93.1))})`;
+    const bk = P(t, 92.95, 93.35); bd.style.transform = `scale(${lerp(0.2, 1, BACK(bk))})`; bd.style.opacity = clamp(bk * 4);
+    const wmW = wm.offsetWidth, wmH = wm.offsetHeight;
+    const lh = 230, lw = lh * 222 / 192, total = lw + 36 + wmW;
+    const lx = 960 - total / 2, ly = 360;
+    logo.style.transform = `translate(${lx}px,${ly}px)`;
+    S(wm, { left: lx + lw + 36 + "px", top: ly + lh - wmH * 0.92 + "px" });
+    wm.letters.forEach((L, i) => { const k = E(t, 93.2 + i * 0.04, 0.5, BACK); fx(L, { o: clamp(k * 3), y: (1 - k) * 70, r: (1 - k) * 10 }); });
+    Kanim(tag, t, tag.words.map((_, i) => 93.9 + i * 0.09), { style: "rise" });
+    fx(sub, { o: E(t, 94.6, 0.6), y: (1 - E(t, 94.6, 0.6)) * 14 });
+    // maskot melompat ke atas huruf terakhir
+    const jx = lx + lw + 36 + wmW - 40, jy = ly + lh - wmH * 0.92 + 18;
+    const jk = P(t, 94.4, 95.0);
+    if (t > 94.0) {
+      const x = lerp(1750, jx, EASE(jk)), y = lerp(1100, jy, EASE(jk)) - Math.sin(jk * Math.PI) * 260;
+      const land = t > 95.0 ? Math.exp(-(t - 95) * 6) * Math.sin((t - 95) * 22) * 0.18 : 0;
+      MS.show({ x, y, s: 0.55, sq: land, look: [-0.6, 0.3], blink: blinkAt(t, 0.4), happy: t > 95.6 && t < 96.4 ? 1 : 0, o: E(t, 94.0, 0.2) * (1 - E(t, 97.0, 0.4)) });
+    }
+    fade.style.opacity = E(t, 97.05, 0.45);
+  };
+}
+
+/* =====================================================================
+   LAPISAN GLOBAL
+   ===================================================================== */
+const MS = makeMascot(stage, 180);
+const flash = div(stage, abs({ inset: "0", background: "#fff", opacity: 0, zIndex: 40, pointerEvents: "none" }));
+const grain = div(stage, abs({ inset: "-40px", opacity: 0.06, zIndex: 41, pointerEvents: "none", mixBlendMode: "multiply" }));
+{
+  const cv = document.createElement("canvas"); cv.width = cv.height = 256; const g = cv.getContext("2d"); const id = g.createImageData(256, 256); const r = rng(3);
+  for (let i = 0; i < id.data.length; i += 4) { const v = 128 + (r() - 0.5) * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
+  g.putImageData(id, 0, 0); grain.style.backgroundImage = `url(${cv.toDataURL()})`;
+}
+const FLASH = [[41.33, 0.7], [91.0, 0.55], [48.0, 0.0], [29.86, 0.35], [92.4, 0.3]];
+
+function render(T) {
+  stage.style.transform = "none";
+  MS.used = false;
+  for (const s of SCENES) {
+    const on = T >= s.a && T < s.b;
+    s.el.style.display = on ? "block" : "none";
+    if (on) s.r(T);
+  }
+  if (!MS.used) MS.hide();
+  let f = 0; FLASH.forEach(([a, v]) => { if (T >= a && T < a + 0.4) f = Math.max(f, v * (1 - (T - a) / 0.4)); });
+  flash.style.opacity = f;
+  const fr = Math.floor(T * 30);
+  grain.style.transform = `translate(${(fr * 37) % 40 - 20}px, ${(fr * 53) % 40 - 20}px)`;
+}
+</script>
+<script>
+/* =====================================================================
+   AUDIO — musik prosedural (120 bpm, grid 0.1 + 0.5k) + SFX per adegan
+   + voice over ElevenLabs (mp3) + ducking. Semua waktu = detik video.
+   ===================================================================== */
+const BPM = 120, BEAT = 0.5, G = (k) => 0.1 + k * BEAT;
+async function renderAudio(voB64 = {}) {
+  const SR = 48000, ctx = new OfflineAudioContext(2, Math.ceil(SR * DUR), SR);
+  const limiter = ctx.createDynamicsCompressor(); limiter.threshold.value = -2.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.1;
+  const master = ctx.createGain(); master.gain.value = 0.9; master.connect(limiter); limiter.connect(ctx.destination);
+  const glue = ctx.createDynamicsCompressor(); glue.threshold.value = -15; glue.ratio.value = 3; glue.attack.value = 0.01; glue.release.value = 0.18;
+  const musicBus = ctx.createGain(); musicBus.connect(glue); glue.connect(master);
+  const sfxBus = ctx.createGain(); sfxBus.gain.value = 0.8; sfxBus.connect(master);
+  const voBus = ctx.createGain(); voBus.gain.value = 1.15; voBus.connect(master);
+  const ir = ctx.createBuffer(2, SR * 2.6, SR);
+  { const r = rng(5); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (r() * 2 - 1) * Math.pow(1 - i / d.length, 3.4); } }
+  const verb = ctx.createConvolver(); verb.buffer = ir; const verbOut = ctx.createGain(); verbOut.gain.value = 0.5; verb.connect(verbOut); verbOut.connect(master);
+  const dly = ctx.createDelay(2); dly.delayTime.value = BEAT * 0.75; const fb = ctx.createGain(); fb.gain.value = 0.3; const dlp = ctx.createBiquadFilter(); dlp.type = "lowpass"; dlp.frequency.value = 3800;
+  dly.connect(dlp); dlp.connect(fb); fb.connect(dly); const dOut = ctx.createGain(); dOut.gain.value = 0.45; dlp.connect(dOut); dOut.connect(musicBus);
+  const nb = ctx.createBuffer(1, SR * 2, SR); { const d = nb.getChannelData(0); const r = rng(99); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; }
+  let BUS = musicBus;
+  const env = (g, t, a, peak, d, sus = 0) => { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(Math.max(0.0001, sus), t + a + d); };
+  function out(node, p = 0, { rev = 0, del = 0 } = {}) {
+    const pn = ctx.createStereoPanner(); pn.pan.value = clamp(p, -1, 1); node.connect(pn); pn.connect(BUS);
+    if (rev) { const g = ctx.createGain(); g.gain.value = rev; node.connect(g); g.connect(verb); }
+    if (del) { const g = ctx.createGain(); g.gain.value = del; node.connect(g); g.connect(dly); }
+  }
+  function noise(t, dur, { type = "bandpass", f0 = 800, f1 = 800, q = 1, vol = 0.3, a = 0.01, p = 0, rev = 0 } = {}) {
+    if (t < 0 || t > DUR) return;
+    const s = ctx.createBufferSource(); s.buffer = nb; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + a + dur);
+    const g = ctx.createGain(); env(g, t, a, vol, dur);
+    s.connect(f); f.connect(g); out(g, p, { rev }); s.start(t, rng(Math.floor(t * 100))() * 1.5); s.stop(t + dur + a + 0.1);
+  }
+  function tone(t, freq, dur, { type = "sine", vol = 0.2, a = 0.005, f1 = null, p = 0, rev = 0, del = 0, lp = 0 } = {}) {
+    if (t < 0 || t > DUR) return;
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + a + dur);
+    const g = ctx.createGain(); env(g, t, a, vol, dur);
+    if (lp) { const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(lp, t); f.frequency.exponentialRampToValueAtTime(Math.max(120, lp * 0.25), t + a + dur); o.connect(f); f.connect(g); } else o.connect(g);
+    out(g, p, { rev, del }); o.start(t); o.stop(t + a + dur + 0.05);
+  }
+  const kick = (t, v = 0.9) => { tone(t, 160, 0.3, { vol: v, f1: 42, a: 0.002 }); tone(t, 2000, 0.01, { type: "square", vol: v * 0.1 }); };
+  const clap = (t, v = 0.33) => { [0, 0.011, 0.023].forEach((d) => noise(t + d, 0.08, { f0: 1500, f1: 1100, q: 1.3, vol: v, a: 0.001 })); noise(t, 0.3, { f0: 1300, f1: 900, q: 0.8, vol: v * 0.25, a: 0.002, rev: 0.35 }); };
+  const snare = (t, v = 0.3) => { noise(t, 0.16, { type: "highpass", f0: 1800, f1: 1200, vol: v, a: 0.001 }); tone(t, 220, 0.08, { type: "triangle", vol: v * 0.6, f1: 160 }); };
+  const hat = (t, v = 0.1, open = false, p = 0.2) => noise(t, open ? 0.25 : 0.04, { type: "highpass", f0: 7800, f1: 9200, q: 0.7, vol: v, a: 0.001, p });
+  const crash = (t, v = 0.28) => noise(t, 2.4, { type: "highpass", f0: 5000, f1: 3000, q: 0.5, vol: v, a: 0.004, rev: 0.6 });
+  const bass = (t, f, d, v = 0.3) => { tone(t, f, d, { type: "sawtooth", vol: v * 0.5, a: 0.004, lp: 1000 }); tone(t, f, d, { vol: v, a: 0.004 }); };
+  const pluck = (t, f, v = 0.06, p = 0) => tone(t, f, 0.2, { type: "square", vol: v, a: 0.002, lp: 4200, p, del: 0.5, rev: 0.2 });
+  const mallet = (t, f, v = 0.08, p = 0) => { tone(t, f, 0.5, { type: "triangle", vol: v, a: 0.002, p, rev: 0.3 }); tone(t, f * 4, 0.08, { vol: v * 0.3, a: 0.001, p }); };
+  const bell = (t, f, v = 0.06, p = 0) => { tone(t, f, 1.3, { vol: v, a: 0.002, p, rev: 0.5, del: 0.35 }); tone(t, f * 2.01, 0.6, { vol: v * 0.3, a: 0.002, p, rev: 0.5 }); };
+  function pad(t, dur, freqs, vol = 0.04, cutoff = 1500) {
+    freqs.forEach((f, i) => [-7, 7].forEach((det) => {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det + i * 1.3;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = cutoff; lp.Q.value = 0.5;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.8, dur * 0.3)); g.gain.setValueAtTime(vol, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(lp); lp.connect(g); out(g, det > 0 ? 0.45 : -0.45, { rev: 0.45 }); o.start(t); o.stop(t + dur + 0.1);
+    }));
+  }
+  const riser = (t, d, v = 0.2) => { noise(t, d, { f0: 300, f1: 9000, q: 1.6, vol: v, a: d * 0.95, rev: 0.3 }); tone(t, 200, d, { type: "sawtooth", vol: v * 0.16, f1: 1500, a: d * 0.95, lp: 3000 }); };
+  const downlift = (t, d = 1.0, v = 0.14) => noise(t, d, { f0: 6000, f1: 300, q: 1.4, vol: v, a: 0.01, rev: 0.3 });
+  const hit = (t, v = 1) => { kick(t, v); tone(t, 55, 2.0, { vol: v * 0.5, f1: 38, a: 0.003 }); crash(t, 0.32 * v); noise(t, 0.5, { type: "lowpass", f0: 2500, f1: 120, vol: v * 0.32, a: 0.002 }); };
+  const N = { A1: 55, C2: 65.41, D2: 73.42, E2: 82.41, F2: 87.31, G2: 98, A2: 110, B2: 123.47, C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196, A3: 220, B3: 246.94, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880, C6: 1046.5 };
+
+  /* ---------------- MUSIK ---------------- */
+  BUS = musicBus;
+  const MIN = [[N.A2, [N.A3, N.C4, N.E4, N.G4]], [N.F2, [N.F3, N.A3, N.C4, N.E4]], [N.C3 / 2 * 2 / 2 * 2, [N.C4, N.E4, N.G4, N.B4]], [N.G2, [N.G3, N.B3, N.D4, N.G4]]];
+  const MAJ = [[N.C2 * 2, [N.C4, N.E4, N.G4, N.B4]], [N.G2, [N.G3, N.B3, N.D4, N.A4]], [N.A2, [N.A3, N.C4, N.E4, N.G4]], [N.F2, [N.F3, N.A3, N.C4, N.E4]]];
+  function groove(a, b, prog, { kickOn = true, clapOn = true, hats = 1, bassOn = true, arp = true, padOn = true, lpArp = 4200, kv = 0.8 } = {}) {
+    let k0 = Math.ceil((a - 0.1) / BEAT - 1e-6);
+    for (let k = k0; G(k) < b - 0.01; k++) {
+      const x = G(k), bar = Math.floor(k / 4), bi = ((k % 4) + 4) % 4;
+      const [root, ch] = prog[((bar % 4) + 4) % 4];
+      if (kickOn) kick(x, kv);
+      if (clapOn && (bi === 1 || bi === 3)) clap(x, 0.28);
+      if (hats >= 1) hat(x + BEAT / 2, 0.08, bi === 3, 0.25);
+      if (hats >= 2) { hat(x + BEAT / 4, 0.035, false, -0.3); hat(x + BEAT * 0.75, 0.035, false, -0.3); }
+      if (bassOn) { bass(x, root, BEAT * 0.42, 0.22); bass(x + BEAT / 2, bi === 3 ? root * 2 : root, BEAT * 0.38, 0.17); }
+      if (arp) for (let s = 0; s < 4; s++) tone(x + s * BEAT / 4, ch[(k * 4 + s) % 4] * (s === 3 ? 2 : 1), 0.18, { type: "square", vol: 0.04, a: 0.002, lp: lpArp, p: s % 2 ? 0.35 : -0.35, del: 0.45, rev: 0.15 });
+      if (padOn && bi === 0) pad(x, BEAT * 4, ch, 0.014, 1600);
+    }
+  }
+  // A · intro (0–4.3): jam berdetak + motif mallet
+  for (let k = 1; G(k) < 4.3; k++) hat(G(k), 0.05, false, k % 2 ? 0.3 : -0.3);
+  [[0.6, N.A4], [1.1, N.C5], [1.6, N.E5], [2.1, N.D5], [2.6, N.C5], [3.1, N.E5], [3.35, N.G5], [3.6, N.A5]].forEach(([x, f], i) => mallet(x, f, 0.07, i % 2 ? 0.3 : -0.3));
+  pad(0.1, 4.3, [N.A2, N.E3, N.C4], 0.025, 900);
+  for (let k = 4; G(k) < 4.3; k++) kick(G(k), 0.35);
+  // B · groove masalah (4.3–29.85), makin padat
+  groove(4.35, 7.85, MIN, { clapOn: false, hats: 1, arp: true, lpArp: 1600, kv: 0.7 });
+  groove(7.85, 12.85, MIN, { hats: 1, lpArp: 2200, kv: 0.75 });
+  groove(12.85, 20.0, MIN, { hats: 2, lpArp: 3000 });
+  groove(20.0, 22.1, MIN, { kickOn: false, clapOn: false, hats: 1, lpArp: 900 });          // jatuh sebentar (S5 navy)
+  groove(22.1, 25.85, MIN, { hats: 2, lpArp: 3400 });
+  groove(25.85, 29.85, MIN, { hats: 2, lpArp: 5200, kv: 0.85 });
+  [4.3, 7.75, 12.75, 20.0, 25.8].forEach((x) => crash(x, 0.14));
+  riser(27.85, 2.0, 0.22);
+  let sr = 28.85, sg = 0.25; while (sr < 29.85) { snare(sr, 0.12 + (sr - 28.85) * 0.2); sr += sg; sg = Math.max(0.0625, sg * 0.82); }
+  // C · terowongan (29.85–32.4)
+  [29.9, 30.7, 31.5].forEach((x, i) => { hit(x, 0.8 + i * 0.1); tone(x, [N.A2, N.F2, N.D2][i], 0.7, { type: "sawtooth", vol: 0.12, lp: 1400 }); });
+  for (let x = 29.9; x < 32.35; x += 0.125) hat(x, 0.06, false, Math.sin(x * 20) * 0.5);
+  for (let x = 29.9; x < 32.35; x += 0.25) kick(x, 0.6);
+  riser(31.5, 0.9, 0.28);
+  tone(32.42, 46, 2.6, { vol: 0.32, f1: 30 });                               // sub drop saat potongan
+  // D · hening (32.45–37.0)
+  pad(32.6, 4.6, [N.F3, N.A3, N.C4, N.E4], 0.024, 1000);
+  [[33.0, N.E5], [33.5, N.C5], [34.0, N.A4], [35.0, N.F5], [35.5, N.E5], [36.0, N.C5], [36.4, N.G5]].forEach(([x, f], i) => bell(x, f, 0.04, i % 2 ? 0.35 : -0.35));
+  [33.1, 34.1, 35.1].forEach((x) => { tone(x, 60, 0.35, { vol: 0.16, f1: 45 }); tone(x + 0.22, 60, 0.3, { vol: 0.1, f1: 45 }); });
+  // E · build (37.0–41.1)
+  for (let k = Math.ceil((37.1 - 0.1) / BEAT); G(k) < 41.1; k++) { const x = G(k); const ch = [N.C4, N.E4, N.G4, N.C5]; for (let s = 0; s < 4; s++) tone(x + s * BEAT / 4, ch[(s + k) % 4] * (G(k) > 39.1 ? 2 : 1), 0.16, { type: "square", vol: 0.035 + (x - 37) * 0.008, lp: 1200 + (x - 37) * 900, p: s % 2 ? 0.3 : -0.3, del: 0.4 }); }
+  pad(37.0, 4.1, [N.C3, N.G3, N.E4], 0.03, 1400);
+  for (let x = 38.6; x < 41.1; x += BEAT) kick(x, 0.45 + (x - 38.6) * 0.15);
+  riser(39.1, 2.0, 0.26);
+  sr = 40.1; sg = 0.25; while (sr < 41.08) { snare(sr, 0.1 + (sr - 40.1) * 0.25); sr += sg; sg = Math.max(0.0625, sg * 0.8); }
+  // F · reveal (41.1–48.1)
+  hit(41.1, 1.05); hit(41.33, 0.5);
+  pad(41.1, 7.0, [N.C3, N.G3, N.E4, N.B4, N.D5], 0.035, 2400);
+  bell(41.33, N.G5, 0.07); bell(41.6, N.C6, 0.05, 0.3); bell(42.45, N.E5, 0.05, -0.3);
+  groove(44.1, 48.1, MAJ, { kickOn: false, clapOn: false, hats: 1, bassOn: true, arp: true, padOn: false, lpArp: 2600 });
+  for (let x = 46.1; x < 48.1; x += BEAT) kick(x, 0.4 + (x - 46.1) * 0.2);
+  riser(46.6, 1.5, 0.24);
+  // G · groove demo (48.1–83.6)
+  hit(48.1, 0.85);
+  groove(48.1, 77.6, MAJ, { hats: 2 });
+  [55.1, 62.1, 68.1, 73.6].forEach((x) => { downlift(x - 0.9, 0.9, 0.09); crash(x, 0.2); });
+  // jeda "No templates. No setup."
+  const NT = vt("v15", 1);
+  hit(NT[0] + 0.06, 0.9); hit(NT[2] + 0.06, 1.0);
+  tone(NT[0] + 0.06, N.C2, 0.8, { type: "sawtooth", vol: 0.14, lp: 900 }); tone(NT[2] + 0.06, N.G2 / 2 * 2, 0.8, { type: "sawtooth", vol: 0.14, lp: 900 });
+  riser(78.9, 0.7, 0.2);
+  crash(79.6, 0.26); groove(79.6, 83.6, MAJ, { hats: 2 });
+  // H · breakdown (83.6–89.1)
+  groove(83.6, 89.1, MAJ, { kickOn: false, clapOn: false, hats: 0, bassOn: false, arp: true, padOn: true, lpArp: 1800 });
+  pad(83.6, 5.5, [N.C3, N.G3, N.E4, N.B4], 0.03, 1800);
+  riser(87.6, 1.5, 0.26);
+  // I · "Less chaos." (89.1–91.0)
+  tone(89.1, N.A1, 1.9, { type: "sawtooth", vol: 0.16, lp: 600 }); tone(89.1, N.A1 * 1.06, 1.9, { type: "sawtooth", vol: 0.1, lp: 600 });
+  noise(89.1, 1.8, { f0: 400, f1: 4000, q: 2, vol: 0.08, a: 1.6 });
+  for (let x = 89.2; x < 90.9; x += 0.25) hat(x, 0.05, false, x % 0.5 ? 0.3 : -0.3);
+  sr = 90.4; sg = 0.2; while (sr < 90.98) { snare(sr, 0.12 + (sr - 90.4) * 0.3); sr += sg; sg = Math.max(0.05, sg * 0.75); }
+  // J · "More control." + akhir
+  hit(91.0, 1.1); groove(91.1, 92.6, MAJ, { hats: 2 });
+  hit(92.6, 0.6);
+  pad(92.6, 4.9, [N.C2 * 2, N.G3, N.E4, N.G4, N.D5], 0.04, 2600);
+  tone(92.6, N.C2, 4.0, { vol: 0.26, a: 0.01 });
+  [[92.7, N.C5], [92.82, N.E5], [92.95, N.G5], [93.2, N.C6], [95.0, N.G5], [95.6, N.E5]].forEach(([x, f], i) => bell(x, f, 0.055, i % 2 ? 0.3 : -0.3));
+
+  /* ---------------- SFX ---------------- */
+  BUS = sfxBus;
+  const whoosh = (t, d = 0.5, v = 0.2, up = true) => noise(t, d, { f0: up ? 300 : 3500, f1: up ? 3500 : 300, q: 0.8, vol: v, a: d * 0.5 });
+  const pop = (t, f = 700, v = 0.14, p = 0) => { tone(t, f, 0.09, { type: "sine", vol: v, f1: f * 1.8, a: 0.002, p }); noise(t, 0.03, { f0: 3000, f1: 3000, vol: v * 0.4, a: 0.001, p }); };
+  const boing = (t, v = 0.12) => tone(t, 240, 0.35, { type: "triangle", vol: v, f1: 520, a: 0.005 });
+  const slap = (t, v = 0.2, p = 0) => { noise(t, 0.07, { type: "lowpass", f0: 1800, f1: 400, vol: v, a: 0.001, p }); tone(t, 140, 0.06, { vol: v * 0.6, f1: 90 }); };
+  const puff = (t, v = 0.1, p = 0) => { noise(t, 0.25, { f0: 2500, f1: 700, q: 0.7, vol: v, a: 0.01, p }); tone(t + 0.02, 1200, 0.1, { vol: v * 0.5, f1: 2200, p }); };
+  const click = (t, v = 0.22) => { tone(t, 2400, 0.025, { type: "square", vol: v * 0.3 }); noise(t, 0.035, { type: "highpass", f0: 4000, f1: 6000, vol: v }); };
+  const tick = (t, v = 0.08) => tone(t, 3200, 0.015, { type: "square", vol: v });
+  const ping = (t, f = 1568, v = 0.12, p = 0) => { tone(t, f, 0.35, { vol: v, p, rev: 0.2 }); tone(t + 0.07, f * 1.5, 0.4, { vol: v * 0.7, p, rev: 0.2 }); };
+  const thud = (t, v = 0.3) => { tone(t, 90, 0.25, { vol: v, f1: 50 }); noise(t, 0.12, { type: "lowpass", f0: 1200, f1: 200, vol: v * 0.5, a: 0.001 }); };
+  const marker = (t, d = 0.5, v = 0.06) => noise(t, d, { f0: 2600, f1: 3400, q: 3, vol: v, a: 0.03 });
+  const sparkle = (t, v = 0.05) => [0, 0.06, 0.12, 0.2].forEach((d, i) => tone(t + d, [2093, 2637, 3136, 4186][i], 0.25, { vol: v, rev: 0.4, p: (i % 2 ? 0.4 : -0.4) }));
+  const ding = (t, v = 0.1) => { tone(t, 1318.5, 0.6, { vol: v, rev: 0.3 }); tone(t + 0.09, 1975.5, 0.7, { vol: v * 0.8, rev: 0.3 }); };
+  const PENT = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5];
+  // S1
+  noise(vt("v01")[1], 0.4, { f0: 600, f1: 4000, q: 0.8, vol: 0.12, a: 0.25 });
+  boing(2.25); pop(2.4, 900, 0.08);
+  // S2
+  whoosh(4.25, 0.45, 0.22); whoosh(4.45, 0.6, 0.18);
+  for (let x = 5.6; x < 7.4; x += 0.07) tick(x, 0.035);
+  vt("v02").slice(1).forEach((x, i) => thud(x + 0.2, 0.12));
+  // S3
+  whoosh(7.7, 0.45, 0.2);
+  for (let i = 0; i < 9; i++) slap(8.0 + i * 0.14 + 0.08, 0.2, (i % 2 ? 0.4 : -0.4));
+  for (let i = 0; i < 9; i++) puff(10.7 + i * 0.16 + 0.15, 0.09, (i % 2 ? 0.4 : -0.4));
+  boing(10.15, 0.1); pop(11.2, 1100, 0.1);
+  // S4
+  whoosh(12.7, 0.45, 0.22); whoosh(13.0, 0.5, 0.14);
+  whoosh(14.5, 0.5, 0.2);
+  for (let i = 0; i < 5; i++) slap(14.95 + i * 0.12, 0.15, 0.4);
+  whoosh(16.2, 0.55, 0.28);
+  [17.25, 17.61].forEach((x) => boing(x, 0.07));
+  whoosh(17.85, 0.4, 0.2, false);
+  for (let i = 0; i < 12; i++) pop(18.0 + i * 0.09, 600 + (i * 137) % 700, 0.07, (i % 3) * 0.3 - 0.3);
+  marker(19.25, 0.5, 0.07);
+  // S5
+  whoosh(19.95, 0.45, 0.22);
+  for (let i = 0; i < 6; i++) pop(20.4 + i * 0.1, 500 + i * 60, 0.08);
+  for (let i = 0; i < 6; i++) thud(22.4 + i * 0.32 + 0.45, 0.2);
+  pop(23.5, 420, 0.14);
+  for (let x = 23.7; x < 25.5; x += 0.06) tick(x, 0.04);
+  // S6
+  whoosh(25.75, 0.5, 0.2);
+  for (let i = 0; i < 7; i++) pop(26.3 + i * 0.06, 800 + i * 50, 0.05);
+  tone(27.75, 180, 0.25, { type: "square", vol: 0.06, lp: 1500 }); tone(27.9, 140, 0.3, { type: "square", vol: 0.06, lp: 1500 });
+  for (let i = 0; i < 5; i++) tone(27.0 + i * 0.32 + 0.5, 1400, 0.6, { vol: 0.05, f1: 300 });
+  // S7
+  noise(29.85, 2.5, { f0: 200, f1: 1200, q: 0.6, vol: 0.1, a: 0.5 });
+  // S8
+  noise(32.7, 1.7, { f0: 3000, f1: 2600, q: 2.5, vol: 0.03, a: 0.1 });
+  for (let i = 0; i < 6; i++) tone(35.95 + i * 0.12, PENT[i], 0.5, { type: "triangle", vol: 0.05, rev: 0.3 });
+  whoosh(35.95, 0.9, 0.08);
+  // S9
+  pop(37.55, 600, 0.12);
+  for (let i = 0; i < 6; i++) pop(37.7 + i * 0.16, PENT[i + 1], 0.1, (i - 2.5) / 3);
+  for (let i = 0; i < 6; i++) noise(38.7 + i * 0.1, 0.25, { f0: 1500, f1: 5000, q: 1, vol: 0.05, a: 0.05 });
+  whoosh(40.3, 0.7, 0.25);
+  // S10
+  tone(41.05, 784, 0.2, { type: "triangle", vol: 0.12 }); tone(41.2, 988, 0.2, { type: "triangle", vol: 0.12 });
+  for (let i = 0; i < 11; i++) tick(42.45 + i * 0.045, 0.06);
+  sparkle(43.0, 0.05);
+  // S11
+  whoosh(43.95, 0.5, 0.2);
+  for (let i = 0; i < 8; i++) pop(44.15 + i * 0.07, 700 + i * 70, 0.05);
+  whoosh(47.0, 0.9, 0.22);
+  // DEMO
+  DEMO.CH.forEach((c, i) => {
+    whoosh(c.full[0], 0.55, 0.2);
+    if (i < 4) { whoosh(c.full[1], 0.5, 0.14, false); tick(c.b - 0.2, 0.1); noise(c.b - 0.25, 0.4, { f0: 1500, f1: 4000, q: 1, vol: 0.06, a: 0.2 }); }
+    c.clicks.forEach((k) => click(k, 0.26));
+    c.shots.forEach(([, at]) => { if (at) whoosh(at - 0.12, 0.3, 0.1); });
+    c.marks.forEach((m) => {
+      if (m.k === "sc" || m.k === "sc2") marker(m.a, 0.5, 0.06);
+      if (m.k === "stamp") thud(m.a + 0.2, 0.3);
+      if (m.k === "ball") { pop(m.a, 420, 0.12); for (let x = m.a + 0.2; x < m.a + 1.1; x += 0.05) tick(x, 0.035); }
+      if (m.k === "toast") { ping(m.a + 0.1, 1568, 0.1, -0.4); ping(m.a + 0.55, 1318.5, 0.1, -0.4); }
+      if (m.k === "toggle") { click(m.on, 0.25); ding(m.on + 0.12, 0.08); }
+      if (m.k === "drive") ding(m.a + 0.15, 0.09);
+      if (m.k === "chips") for (let j = 0; j < 4; j++) pop(m.a + j * 0.16 + 0.2, PENT[j + 2], 0.09);
+      if (m.k === "ns") for (let j = 0; j < 5; j++) pop(m.a + 0.15 + j * 0.07, 500, 0.06);
+      if (m.k === "conf") sparkle(m.a, 0.06);
+    });
+  });
+  // S16 · S17 · S18
+  whoosh(83.9, 0.5, 0.2);
+  for (let i = 0; i < 10; i++) slap(84.1 + i * 0.08 + 0.1, 0.1, (i % 2 ? 0.3 : -0.3));
+  whoosh(86.15, 1.1, 0.26);
+  for (let i = 0; i < 10; i++) tone(86.6 + i * 0.09, PENT[i % 8] * 1, 0.3, { type: "triangle", vol: 0.04, rev: 0.25 });
+  for (let i = 0; i < 10; i++) tick(87.45 + i * 0.09, 0.05);
+  boing(91.35, 0.12); sparkle(91.05, 0.05);
+  whoosh(92.35, 0.5, 0.18);
+  tone(92.72, 784, 0.2, { type: "triangle", vol: 0.1 }); tone(92.85, 988, 0.2, { type: "triangle", vol: 0.1 }); pop(93.0, 520, 0.1);
+  for (let i = 0; i < 11; i++) tick(93.2 + i * 0.04, 0.05);
+  boing(94.45, 0.1); pop(95.0, 300, 0.12);
+
+  /* ---------------- VOICE OVER + ducking ---------------- */
+  const duck = musicBus.gain; duck.setValueAtTime(1, 0);
+  const spans = [];
+  for (const [id, b64] of Object.entries(voB64)) {
+    const v = VO[id]; if (!v) continue;
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const buf = await ctx.decodeAudioData(u8.buffer);
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 70;
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 2.5; comp.attack.value = 0.005; comp.release.value = 0.15;
+    s.connect(hp); hp.connect(comp); comp.connect(voBus);
+    const vs = ctx.createGain(); vs.gain.value = 0.06; comp.connect(vs); vs.connect(verb);
+    s.start(v.t);
+    spans.push([v.t - 0.12, v.t + buf.duration]);
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  spans.forEach((sp) => { const l = merged[merged.length - 1]; if (l && sp[0] - l[1] < 0.6) l[1] = Math.max(l[1], sp[1]); else merged.push([...sp]); });
+  merged.forEach(([a, b]) => { duck.setTargetAtTime(0.36, Math.max(0, a), 0.05); duck.setTargetAtTime(1, b, 0.25); });
+  return await ctx.startRendering();
+}
+
+function wavBase64(buf) {
+  const n = buf.length, ch = buf.numberOfChannels, sr = buf.sampleRate;
+  const ab = new ArrayBuffer(44 + n * ch * 2), v = new DataView(ab);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * ch * 2, true);
+  const cd = [...Array(ch)].map((_, c) => buf.getChannelData(c));
+  let o = 44; for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { v.setInt16(o, Math.max(-1, Math.min(1, cd[c][i])) * 32767, true); o += 2; }
+  let bin = ""; const u = new Uint8Array(ab); for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/* ---------- boot ---------- */
+window.__ready = (async () => {
+  await Promise.all(["800 40px 'Plus Jakarta Sans'", "500 40px 'Plus Jakarta Sans'", "600 40px 'Plus Jakarta Sans'", "700 40px 'Plus Jakarta Sans'", "italic 40px 'Instrument Serif'", "400 40px 'JetBrains Mono'", "700 40px 'JetBrains Mono'", "700 40px 'Caveat'"].map((f) => document.fonts.load(f)));
+  await document.fonts.ready;
+  await Promise.all([...document.images].map((im) => im.decode().catch(() => {})));
+  render(0);
+  return true;
+})();
+window.seek = (T) => render(T);
+window.renderAudioWav = async (vo) => wavBase64(await renderAudio(vo || {}));
+const q = new URLSearchParams(location.search);
+window.__ready.then(() => {
+  if (q.has("t")) window.seek(parseFloat(q.get("t")));
+  if (q.has("play")) { const t0 = performance.now() - (parseFloat(q.get("t") || 0) * 1000); const loop = () => { const t = (performance.now() - t0) / 1000; window.seek(t % DUR); requestAnimationFrame(loop); }; loop(); }
+});
+</script>
+</body>
+</html>

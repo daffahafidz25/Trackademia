@@ -1,0 +1,131 @@
+<script>
+/* =====================================================================
+   BABAK 2 — TITIK BALIK (37 – 48 dtk)
+   ===================================================================== */
+const TILES = [["Tugas", "list", C.cobalt], ["Jadwal", "cal", C.skyp], ["My File", "folder", C.teal], ["Pengingat", "bell", C.amber], ["Fokus", "timer", C.violet], ["Wrapped", "spark", C.rose]];
+
+/* ---------- S9 · "So, what if everything could work together?" ---------- */
+const S9 = scene(37.0, 41.3, "#FFFFFF");
+{
+  div(S9.el, abs({ left: "360px", top: "300px", width: "1200px", height: "800px", background: "radial-gradient(closest-side, rgba(96,165,250,.20), transparent)" }));
+  const t1 = K(S9.el, "So, what if *everything* / could work [together?]", { left: "0", right: "0", top: "80px", fontSize: "120px" });
+  const svg = svgBox(abs({ left: "0", top: "0", width: "1920px", height: "1080px" }), "", S9.el);
+  svg.setAttribute("viewBox", "0 0 1920 1080");
+  const HX = 960, HY = 730;
+  const POS = [[270, 820], [520, 560], [820, 470], [1100, 470], [1400, 560], [1650, 820]];
+  svg.innerHTML = `<path id="ln" fill="none" stroke="${C.cobalt}" stroke-width="8" stroke-linecap="round"/>` + POS.map((p, i) => `<path id="c${i}" d="M${HX} ${HY} Q ${(HX + p[0]) / 2} ${HY + 120} ${p[0]} ${p[1]}" fill="none" stroke="${TILES[i][2]}" stroke-width="6" stroke-linecap="round" stroke-dasharray="2000" stroke-dashoffset="2000" opacity=".9"/>`).join("") +
+    POS.map((_, i) => `<circle id="d${i}" r="11" fill="${TILES[i][2]}"/>`).join("");
+  const ln = svg.querySelector("#ln");
+  const conns = POS.map((_, i) => svg.querySelector("#c" + i)), dots = POS.map((_, i) => svg.querySelector("#d" + i));
+  const hub = div(S9.el, abs({ left: HX - 85 + "px", top: HY - 85 + "px", width: "170px", height: "170px", borderRadius: "50%", background: "#fff", boxShadow: `0 0 0 12px rgba(37,99,235,.12), ${SHADOW}`, display: "grid", placeItems: "center", opacity: 0 }), `<div style="width:84px;height:84px;border-radius:26px;background:${IRI}"></div>`);
+  const tiles = TILES.map(([n, i, c], j) => div(S9.el, abs({ left: POS[j][0] - 90 + "px", top: POS[j][1] - 90 + "px", width: "180px", textAlign: "center", opacity: 0 }),
+    `<div style="width:180px;height:180px;border-radius:52px;background:linear-gradient(150deg, ${c}, ${c} 55%, rgba(11,21,48,.25));box-shadow:0 30px 60px ${c}55, inset 0 3px 0 rgba(255,255,255,.35);display:grid;place-items:center;color:#fff">${ic[i](88)}</div><div style="margin-top:16px;font-weight:800;font-size:30px;letter-spacing:-.02em">${n}</div>`));
+  S9.r = (t) => {
+    Kanim(t1, t, vt("v08"), { style: "pop", out: 40.75, outStyle: "up" });
+    // garis lurus dari S8 menyusut ke hub
+    const sh = E(t, 37.0, 0.7, IO);
+    ln.setAttribute("d", `M${lerp(360, HX, sh)} ${lerp(790, HY, sh)} L${lerp(1560, HX, sh)} ${lerp(790, HY, sh)}`);
+    ln.style.opacity = 1 - P(t, 37.6, 37.75);
+    const hk = E(t, 37.55, 0.5, BACK), conv = E(t, 40.35, 0.6, EIN);
+    fx(hub, { o: clamp(hk * 3), s: hk * (1 + conv * 0.6) + Math.sin(t * 6) * 0.02 });
+    tiles.forEach((tl, i) => {
+      const k = E(t, 37.7 + i * 0.16, 0.5, BACK);
+      const dx = (HX - POS[i][0]) * conv, dy = (HY - POS[i][1]) * conv;
+      fx(tl, { o: clamp(k * 3) * (1 - P(t, 40.8, 40.95)), s: lerp(0.3, 1, k) * (1 - conv * 0.7), x: dx, y: dy + Math.sin(t * 2.2 + i) * 10 * (1 - conv), r: (1 - k) * 20 });
+    });
+    conns.forEach((c, i) => { const k = E(t, 38.7 + i * 0.1, 0.6, IO); c.setAttribute("stroke-dashoffset", 2000 * (1 - k)); c.style.opacity = 0.9 * (1 - conv); });
+    dots.forEach((d, i) => {
+      const c = conns[i], L = 1100; const u = ((t - 39.4 - i * 0.13) / 0.9) % 1;
+      if (t < 39.4 || conv > 0.1) { d.setAttribute("opacity", 0); return; }
+      const p = c.getPointAtLength(Math.min(c.getTotalLength(), (1 - u) * c.getTotalLength())); d.setAttribute("cx", p.x); d.setAttribute("cy", p.y); d.setAttribute("opacity", 1);
+    });
+    if (t < 40.8) {
+      const k = P(t, 37.9, 38.35);
+      MS.show({ x: 960, y: 1060 + (1 - BACK(k)) * 220, s: 0.62, look: [0.7, -0.7], blink: blinkAt(t, 0.7), happy: E(t, 39.5, 0.2), o: clamp(k * 3) * (1 - E(t, 40.5, 0.3)) });
+    }
+  };
+}
+
+/* ---------- S10 · "Introducing, Trackademia." ---------- */
+const S10 = scene(40.95, 44.35, "#FFFFFF");
+{
+  const rays = div(S10.el, abs({ left: "-600px", top: "-1000px", width: "3120px", height: "3120px", background: `repeating-conic-gradient(from 0deg at 50% 50%, rgba(37,99,235,.07) 0deg 8deg, transparent 8deg 20deg)`, maskImage: "radial-gradient(closest-side, #000 30%, transparent)", WebkitMaskImage: "radial-gradient(closest-side, #000 30%, transparent)" }));
+  div(S10.el, abs({ left: "460px", top: "140px", width: "1000px", height: "800px", background: "radial-gradient(closest-side, rgba(96,165,250,.35), transparent)" }));
+  const shock = div(S10.el, abs({ left: "960px", top: "560px", width: "200px", height: "200px", marginLeft: "-100px", marginTop: "-100px", borderRadius: "50%", border: `5px solid ${C.sky}`, opacity: 0 }));
+  const intro = K(S10.el, "Introducing,", { left: "0", right: "0", top: "250px", fontSize: "70px", fontWeight: "700", color: C.body, letterSpacing: "-0.02em" });
+  const lock = div(S10.el, abs({ left: "0", top: "0", width: "1920px", height: "1080px" }));
+  const logo = div(lock, abs({ left: "0", top: "0" }), logoSvg(300, "I", C.navy, C.cobalt));
+  const wm = wordmarkLetters(lock, 190);
+  S(wm, { position: "absolute", left: "0", top: "0" });
+  const shine = div(lock, abs({ left: "0", top: "0", width: "300px", height: "260px", background: "linear-gradient(100deg, transparent, rgba(255,255,255,.85), transparent)", mixBlendMode: "overlay", opacity: 0 }));
+  const conf = [];
+  const rc = rng(9);
+  for (let i = 0; i < 46; i++) conf.push({ e: div(S10.el, abs({ left: "960px", top: "560px", width: 14 + rc() * 16 + "px", height: 10 + rc() * 12 + "px", borderRadius: rc() > 0.5 ? "50%" : "4px", background: PAL[i % 8], opacity: 0 })), a: rc() * Math.PI * 2, v: 600 + rc() * 900, sp: (rc() - 0.5) * 900 });
+  S10.r = (t) => {
+    const s0 = S10.el.querySelector("#Is0"), s1 = S10.el.querySelector("#Is1"), bd = S10.el.querySelector("#Ibody");
+    s0.style.transform = `scaleY(${BACK(P(t, 41.05, 41.35))})`;
+    s1.style.transform = `scaleY(${BACK(P(t, 41.2, 41.5))})`;
+    const bk = P(t, 41.32, 41.75);
+    bd.style.transform = `scale(${lerp(0.2, 1, BACK(bk))})`; bd.style.opacity = clamp(bk * 4);
+    Kanim(intro, t, vt("v09", 0), { style: "rise", out: 43.9 });
+    // lockup
+    const wmW = wm.offsetWidth, wmH = wm.offsetHeight;
+    const m = E(t, 42.3, 0.6, IO);
+    const lh = lerp(300, 200, m), lw = lh * 222 / 192;
+    const total = lw + 40 + wmW;
+    const lx = lerp(960 - 300 * 222 / 192 / 2, 960 - total / 2, m), ly = lerp(410, 470, m);
+    logo.style.transform = `translate(${lx}px,${ly}px) scale(${lh / 300})`; logo.style.transformOrigin = "0 0";
+    S(wm, { left: lx + lw + 40 + "px", top: ly + lh - wmH * 0.92 + "px" });
+    wm.letters.forEach((L, i) => { const k = E(t, 42.45 + i * 0.045, 0.5, BACK); fx(L, { o: clamp(k * 3), y: (1 - k) * 80, r: (1 - k) * 12 }); });
+    fx(shine, { o: P(t, 43.0, 43.1) * (1 - P(t, 43.6, 43.8)), x: lerp(lx, lx + total, P(t, 43.0, 43.8)), y: ly - 20, extra: "skewX(-15deg)" });
+    const out = E(t, 43.95, 0.4, EIN);
+    lock.style.transform = `translateY(${-out * 60}px) scale(${1 - out * 0.15})`; lock.style.opacity = 1 - out;
+    rays.style.transform = `rotate(${t * 6}deg)`; rays.style.opacity = E(t, 41.2, 0.5);
+    const sk = P(t, 41.35, 42.0); fx(shock, { o: sk > 0 ? (1 - sk) * 0.6 : 0, s: 0.5 + EASE(sk) * 6 });
+    conf.forEach((c) => {
+      const u = t - 41.4; if (u < 0) { c.e.style.opacity = 0; return; }
+      const x = Math.cos(c.a) * c.v * u, y = Math.sin(c.a) * c.v * u + 900 * u * u;
+      fx(c.e, { o: clamp(1 - u / 1.6), x, y, r: c.sp * u });
+    });
+  };
+}
+
+/* ---------- S11 · "Your academic life, organized in one place." — orbit kartu ---------- */
+const CARD = { x: 790, y: 170, w: 1030, h: 579 };     // posisi kartu di intro demo
+const S11 = scene(44.0, 48.7, C.canvas);
+{
+  dotsBg(S11.el);
+  const t1 = K(S11.el, "Your academic life, / organized in *one place.*", { left: "0", right: "0", top: "420px", fontSize: "110px", zIndex: 2000, textShadow: "0 0 40px #F4F8FF, 0 0 18px #F4F8FF" });
+  const ORB = [["dashboard", "Dashboard"], ["tugas", "Tugas"], ["jadwal", "Jadwal"], ["myfile", "My File"], ["focus", "Focus Timer"], ["notif", "Pengingat"], ["wrapped", "Wrapped"], ["upload", "Upload"]];
+  const cards = ORB.map(([img, lab], i) => {
+    const c = div(S11.el, abs({ left: "0", top: "0", width: "440px", height: "248px", borderRadius: "24px", overflow: "hidden", boxShadow: SHADOW, background: C.night }));
+    el("img", { width: "100%", height: "100%", objectFit: "cover", display: "block" }, "", c).src = `assets/app-dark/${img}.png`;
+    const l = div(S11.el, abs({ left: "0", top: "0", padding: "10px 20px", borderRadius: "999px", background: "#fff", boxShadow: SHADOW, fontWeight: "700", fontSize: "24px", whiteSpace: "nowrap" }), `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${PAL[i]};margin-right:10px"></span>${lab}`);
+    return { c, l, i };
+  });
+  S11.r = (t) => {
+    wipeIn(S11, t, 960, 560, 0.55);
+    Kanim(t1, t, vt("v10"), { style: "pop", out: 47.1, outStyle: "up" });
+    const conv = E(t, 47.0, 0.95, IO);
+    cards.forEach(({ c, l, i }) => {
+      const k = E(t, 44.15 + i * 0.07, 0.6, BACK);
+      const a = (i / cards.length) * Math.PI * 2 + (t - 44) * 0.42;
+      const depth = Math.sin(a);                 // -1 belakang … 1 depan
+      const s = lerp(0.62, 1.08, (depth + 1) / 2) * lerp(0.3, 1, k);
+      let x = 960 + Math.cos(a) * 760 - 220, y = 520 + depth * 300 - 124;
+      // konvergen ke kartu demo
+      const tw = CARD.w / 440;
+      const fx_ = lerp(x, CARD.x + (CARD.w - 440) / 2, conv), fy = lerp(y, CARD.y + (CARD.h - 248) / 2, conv);
+      const fs = lerp(s, tw, conv);
+      c.style.transform = `translate(${fx_}px,${fy}px) scale(${fs}) rotate(${(1 - conv) * Math.cos(a) * 6}deg)`;
+      c.style.opacity = clamp(k * 3) * (i === 1 ? 1 : 1 - P(t, 47.7, 47.95));
+      c.style.zIndex = i === 1 && conv > 0.5 ? 900 : Math.round((depth + 1) * 200) + (depth > 0 ? 400 : 0);
+      c.style.filter = depth < -0.3 && conv < 0.5 ? `blur(${(-depth - 0.3) * 4}px)` : "none";
+      c.style.borderRadius = lerp(24, 30 / tw, conv) + "px";
+      l.style.transform = `translate(${fx_ + 220 - 80}px,${fy + 248 * fs / 2 + 124 + 10}px) scale(${s})`;
+      l.style.opacity = clamp(k * 3) * (1 - conv * 3);
+      l.style.zIndex = c.style.zIndex;
+    });
+  };
+}
+</script>

@@ -14,9 +14,6 @@ pypdfium2==5.15.2
 pillow==13.0.0
 tzdata==2026.6             # zona waktu Asia/Jakarta di Windows
 
-# server untuk Render / VPS (Vercel tidak memakainya)
-gunicorn==23.0.0
-
 # dev / tes
 pytest==9.2.0
 pytest-django==4.14.0

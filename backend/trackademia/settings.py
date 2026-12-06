@@ -130,7 +130,7 @@ TEMPLATES = [
 # ───────────────────────────── database ─────────────────────────────
 DATABASE_URL = database_url(env("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
 DATABASES = {
-    # postgres:// and postgresql:// from Neon/Render/Railway work as-is (Django uses psycopg 3).
+    # postgres:// and postgresql:// from Neon work as-is (Django uses psycopg 3).
     # Hosted Postgres closes idle connections: keep one for a minute and health-check it before reuse.
     "default": dj_database_url.parse(DATABASE_URL, conn_max_age=0 if DATABASE_URL.startswith("sqlite") else 60, conn_health_checks=True),
 }
