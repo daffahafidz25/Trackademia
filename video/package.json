@@ -1,1 +1,0 @@
-{"name":"trackademia-video","private":true,"type":"module","dependencies":{"mp4-muxer":"^5.2.2","playwright-core":"^1.65.2"}}
