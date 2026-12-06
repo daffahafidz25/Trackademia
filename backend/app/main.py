@@ -9,7 +9,7 @@ from . import auth
 from .config import settings
 from .db import Base, engine, ensure_columns
 from .deps import CurrentUser
-from .routers import catalog, files, google, profile, schedule, tasks, productivity
+from .routers import catalog, dashboard, files, google, profile, schedule, tasks, productivity
 from .schemas import UserOut
 
 
@@ -17,7 +17,8 @@ from .schemas import UserOut
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(engine)
     ensure_columns(engine)
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    if settings.file_storage == "disk":
+        settings.upload_dir.mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -29,10 +30,13 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    # CORS_ORIGINS (comma-separated) plus FRONTEND_URL, so the deployed site is always allowed
+    allow_origins=list(dict.fromkeys([*settings.cors_origins, settings.frontend_url])),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # the web app reads the file name of .ics / .csv downloads
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(auth.router)
@@ -42,12 +46,14 @@ app.include_router(schedule.router)
 app.include_router(profile.router)
 app.include_router(google.router)
 app.include_router(tasks.router)
+app.include_router(dashboard.router)
 app.include_router(productivity.router)
 
 
 @app.get("/api/health", tags=["sistem"])
 def health():
-    return {"status": "ok"}
+    # maxUploadMb lets the web app refuse oversized files before sending them
+    return {"status": "ok", "maxUploadMb": settings.max_upload_mb}
 
 
 @app.get("/api/me", response_model=UserOut, tags=["sistem"])

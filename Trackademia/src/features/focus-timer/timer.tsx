@@ -9,6 +9,8 @@ import { useUser } from "@/components/shared/user"
 import { useToast } from "@/components/shared/toast"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { api } from "@/lib/api"
+import { NOTIFY_HELP, ensureNotifyPermission, notifyPermission, showSystemNotification } from "@/lib/system-notify"
+import { cn } from "@/lib/utils"
 import { pauseAmbient, playAmbient, setAmbientVolume } from "./ambient"
 import { useNotifs } from "@/features/notifications/notifications"
 
@@ -40,7 +42,44 @@ export const minutesOf = (mode: Mode, phase: Phase, cfg: TimerCfg) => (mode === 
 export const labelOf = (mode: Mode, phase: Phase) => (mode === "pomo" ? (phase === "focus" ? "Fokus" : "Istirahat") : mode === "long" ? "Istirahat panjang" : "Fokus kustom")
 export const isFocusPhase = (mode: Mode, phase: Phase) => mode === "custom" || (mode === "pomo" && phase === "focus")
 
-export type Done = { mode: Mode; phase: Phase; min: number }
+export type Done = { mode: Mode; phase: Phase; min: number; next: { mode: Mode; phase: Phase } }
+
+/** "are you sure?" before a running session is cut short (switching to a break, skipping, changing mode) */
+export type Confirm = { title: string; desc: string; ok: string; cancel: string; toBreak: boolean; run: () => void }
+
+/** friendly OS-notification copy when a session ends (shown even while the user is in another app) */
+function systemCopy(d: Done, cfg: TimerCfg, task: string | null) {
+  if (d.mode === "pomo" && d.phase === "focus") {
+    const long = d.next.mode === "long"
+    return {
+      title: long ? "Waktunya istirahat panjang 🛋️" : "Waktunya istirahat ☕",
+      body: `Mantap, ${d.min} menit fokus${task ? ` buat “${task}”` : ""} beres! Rehat ${long ? cfg.long : cfg.break} menit dulu, ya.`,
+    }
+  }
+  if (d.next.mode === "pomo" && d.next.phase === "focus") return { title: "Istirahat selesai 💪", body: `Udah seger lagi? Yuk lanjut fokus ${cfg.focus} menit.` }
+  if (d.mode === "custom") return { title: "Waktu habis ⏰", body: `${d.min} menit fokus${task ? ` buat “${task}”` : ""} beres. Keren!` }
+  return { title: "Istirahat selesai 💪", body: "Siap lanjut lagi? Buka Trackademia buat mulai sesi berikutnya." }
+}
+
+/** Pengaturan → Focus Timer: Pomodoro cycle length (0 = never switch to a long break), auto-start, alarm volume */
+export type TimerPrefs = { cycles: number; autoStart: boolean; alarmVolume: number }
+export const DEFAULT_PREFS: TimerPrefs = { cycles: 4, autoStart: false, alarmVolume: 0.7 }
+const PREFS_KEY = "trackademia-focus-prefs"
+
+/** Shared copy for the "session finished" modal and the PiP window */
+export function doneCopy(d: Done, cfg: TimerCfg) {
+  const toLong = d.next.mode === "long" && d.mode === "pomo"
+  if (d.mode === "pomo" && d.phase === "focus")
+    return {
+      emoji: "🎉",
+      title: "Sesi fokus selesai!",
+      desc: toLong ? `Kerja bagus! Waktunya istirahat panjang ${cfg.long} menit.` : `Kerja bagus! Ambil napas dulu — istirahat ${cfg.break} menit.`,
+      cta: toLong ? "Mulai istirahat panjang" : "Mulai istirahat",
+    }
+  if (d.next.mode === "pomo" && d.next.phase === "focus")
+    return { emoji: "⏰", title: d.mode === "long" ? "Istirahat panjang selesai!" : "Istirahat selesai!", desc: `Siap kembali fokus ${cfg.focus} menit?`, cta: "Fokus lagi" }
+  return { emoji: "✅", title: "Waktu habis!", desc: `Sesi ${labelOf(d.mode, d.phase).toLowerCase()} ${d.min} menit selesai.`, cta: "Ulangi" }
+}
 
 /** Document Picture-in-Picture (Chrome/Edge 116+): an always-on-top window that stays visible over other tabs/apps. */
 type DocPip = { requestWindow: (o: { width: number; height: number }) => Promise<Window>; window: Window | null }
@@ -90,7 +129,10 @@ type Ctx = {
   endAt: number | null
   done: Done | null
   closeDone: (next: boolean) => void
-  /** Pomodoro only: jump to the focus / break phase (resets the clock) */
+  /** pending "yakin mau ganti sesi?" question, answered with answerConfirm */
+  confirm: Confirm | null
+  answerConfirm: (ok: boolean) => void
+  /** Pomodoro only: jump to the focus / break phase (asks first while a session is running) */
   selectPhase: (p: Phase) => void
   /** floating panel (other pages) */
   panel: boolean
@@ -110,6 +152,12 @@ type Ctx = {
   /** brown-noise background while a session runs (0 = off) — also what lets Chrome auto-open the PiP window */
   ambient: number
   setAmbient: (v: number) => void
+  prefs: TimerPrefs
+  setPrefs: (p: Partial<TimerPrefs>) => void
+  /** play the end-of-session chime once at the current volume */
+  testAlarm: () => void
+  /** delete every recorded focus session (server + this browser) */
+  clearLog: () => Promise<void>
   linked: Linked
   log: FocusLog[]
   start: () => void
@@ -142,39 +190,50 @@ const write = (k: string, v: unknown) => {
   } catch {}
 }
 
+/** OS notification that stays until clicked; clicking brings Trackademia back to the front */
+function notifySystem(title: string, body: string) {
+  showSystemNotification(title, body, { sticky: true, tag: "trackademia-timer" })
+}
+
 /* ───────────── alarm (WebAudio, no asset) ───────────── */
-function useAlarm() {
+function useAlarm(volume: React.RefObject<number>) {
   const ctx = useRef<AudioContext | null>(null)
   const loop = useRef<ReturnType<typeof setInterval> | null>(null)
   const stop = useCallback(() => {
     if (loop.current) clearInterval(loop.current)
     loop.current = null
   }, [])
-  const start = useCallback(() => {
-    stop()
-    try {
-      ctx.current ??= new AudioContext()
-      const ac = ctx.current
-      const chime = () => {
-        ;[0, 0.18, 0.36].forEach((d, i) => {
-          const o = ac.createOscillator()
-          const g = ac.createGain()
-          o.type = "sine"
-          o.frequency.value = [880, 1175, 1568][i]
-          const t = ac.currentTime + d
-          g.gain.setValueAtTime(0.0001, t)
-          g.gain.exponentialRampToValueAtTime(0.22, t + 0.02)
-          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45)
-          o.connect(g).connect(ac.destination)
-          o.start(t)
-          o.stop(t + 0.5)
-        })
-      }
-      chime()
-      let n = 0
-      loop.current = setInterval(() => (++n >= 6 ? stop() : chime()), 1800)
-    } catch {}
-  }, [stop])
+  const start = useCallback(
+    (repeat = true) => {
+      stop()
+      if (volume.current <= 0) return
+      try {
+        ctx.current ??= new AudioContext()
+        const ac = ctx.current
+        void ac.resume().catch(() => {})
+        const chime = () => {
+          ;[0, 0.18, 0.36].forEach((d, i) => {
+            const o = ac.createOscillator()
+            const g = ac.createGain()
+            o.type = "sine"
+            o.frequency.value = [880, 1175, 1568][i]
+            const t = ac.currentTime + d
+            g.gain.setValueAtTime(0.0001, t)
+            g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.3 * volume.current), t + 0.02)
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45)
+            o.connect(g).connect(ac.destination)
+            o.start(t)
+            o.stop(t + 0.5)
+          })
+        }
+        chime()
+        if (!repeat) return
+        let n = 0
+        loop.current = setInterval(() => (++n >= 6 ? stop() : chime()), 1800)
+      } catch {}
+    },
+    [stop, volume]
+  )
   useEffect(() => stop, [stop])
   return { start, stop }
 }
@@ -205,8 +264,18 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const [pipSupported, setPipSupported] = useState(false)
   const [autoPip, setAutoPipState] = useState(true)
   const [ambient, setAmbientState] = useState(0)
+  const [prefs, setPrefsState] = useState<TimerPrefs>(DEFAULT_PREFS)
+  const [confirm, setConfirm] = useState<Confirm | null>(null)
+  const warnedBlocked = useRef(false)
+  const alarmVolume = useRef(DEFAULT_PREFS.alarmVolume)
+  const pomoCount = useRef(0)
+  /** the current long break was started by the Pomodoro cycle → return to Pomodoro afterwards */
+  const longFromCycle = useRef(false)
   const toast = useToast()
-  const alarm = useAlarm()
+  const alarm = useAlarm(alarmVolume)
+  useEffect(() => {
+    alarmVolume.current = prefs.alarmVolume
+  }, [prefs.alarmVolume])
   const [hydratedScope, setHydratedScope] = useState<string | null>(null)
   const hydrated = !!storageScope && hydratedScope === storageScope
   const running = endAt !== null
@@ -221,6 +290,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       setPipSupported(!!docPip())
       setAutoPipState(read<boolean>(PIP_KEY) ?? true)
       setAmbientState(read<number>(AMBIENT_KEY) ?? 0)
+      setPrefsState({ ...DEFAULT_PREFS, ...read<Partial<TimerPrefs>>(PREFS_KEY) })
       setCfgState(merged)
 
       const s = read<{
@@ -268,29 +338,89 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     try {
       for (const row of read<FocusLog[]>(pendingKey) ?? []) {
         try {
-          const saved = await api<FocusLog>("/api/focus/sessions", { method: "POST", json: { sessionKey: row.id, taskId: row.taskId, endedAt: new Date(row.at).toISOString(), durationSeconds: Math.round(row.min*60) } })
-          write(pendingKey, (read<FocusLog[]>(pendingKey) ?? []).filter(x=>x.id!==row.id))
-          setLog(l => [...l.filter(x => x.id !== saved.id), saved].sort((a,b)=>a.at-b.at))
+          const saved = await api<FocusLog>("/api/focus/sessions", {
+            method: "POST",
+            json: { sessionKey: row.id, taskId: row.taskId, endedAt: new Date(row.at).toISOString(), durationSeconds: Math.round(row.min * 60) },
+          })
+          write(
+            pendingKey,
+            (read<FocusLog[]>(pendingKey) ?? []).filter((x) => x.id !== row.id)
+          )
+          setLog((l) => [...l.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.at - b.at))
         } catch {
           toast({ tone: "info", title: "Sesi fokus belum tersinkron", desc: "Sesi tersimpan sementara di browser. Akan dicoba lagi." })
           break
         }
       }
-    } finally { flushing.current = false }
+    } finally {
+      flushing.current = false
+    }
   }, [online, storageScope, pendingKey, toast])
 
   useEffect(() => {
     if (!storageScope) return
     let cancelled = false
     if (!online) {
-      Promise.resolve().then(() => { if (!cancelled) setLog(read<FocusLog[]>(logKey) ?? []) })
-      return () => { cancelled = true }
+      Promise.resolve().then(() => {
+        if (!cancelled) setLog(read<FocusLog[]>(logKey) ?? [])
+      })
+      return () => {
+        cancelled = true
+      }
     }
-    const reload = () => api<FocusLog[]>("/api/focus/sessions").then(rows => { if (!cancelled) setLog(rows) }).catch(() => {})
+    const reload = () =>
+      api<FocusLog[]>("/api/focus/sessions")
+        .then((rows) => {
+          if (!cancelled) setLog(rows)
+        })
+        .catch(() => {})
     void flushPending().then(reload)
-    const timer = setInterval(() => { void flushPending().then(reload) }, 60000)
-    return () => { cancelled = true; clearInterval(timer) }
+    const timer = setInterval(() => {
+      void flushPending().then(reload)
+    }, 60000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
   }, [online, storageScope, logKey, flushPending])
+
+  /** finish screen → next session (or the same one again, not running) */
+  const startNext = useCallback(
+    (d: Done, run: boolean) => {
+      const n = run ? d.next : { mode: d.mode, phase: d.phase }
+      if (run) {
+        if (n.mode === "long" && d.mode === "pomo") longFromCycle.current = true
+        if (d.mode === "long" && n.mode === "pomo") longFromCycle.current = false
+      }
+      setModeState(n.mode)
+      setPhase(n.phase)
+      const s = minutesOf(n.mode, n.phase, cfg) * 60
+      setTotal(s)
+      setLeft(s)
+      sessionKey.current = run ? crypto.randomUUID() : null
+      setEndAt(run ? Date.now() + s * 1000 : null)
+    },
+    [cfg]
+  )
+
+  /** record a completed (or cut-short) focus session: server when online, this browser otherwise */
+  const logFocus = useCallback(
+    (at: number, min: number) => {
+      const row = { id: sessionKey.current ?? crypto.randomUUID(), at, min, task: linked?.title ?? null, taskId: linked?.id ?? null, course: linked?.course ?? null }
+      if (online) {
+        write(pendingKey, [...(read<FocusLog[]>(pendingKey) ?? []).filter((x) => x.id !== row.id), row])
+        void flushPending()
+      } else {
+        setLog((l) => {
+          const next = [...l.filter((x) => x.id !== row.id), row].slice(-200)
+          write(logKey, next)
+          return next
+        })
+      }
+      sessionKey.current = null
+    },
+    [flushPending, linked, logKey, online, pendingKey]
+  )
 
   const finish = useCallback(() => {
     if (endAt === null || finished.current === endAt || !hydrated || !storageScope) return
@@ -298,30 +428,29 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     const min = Math.round(total / 60)
     setEndAt(null)
     setLeft(0)
-    setDone({ mode, phase, min })
-    alarm.start()
-    const msg = `Sesi ${labelOf(mode, phase).toLowerCase()} ${min} menit selesai${linked && isFocusPhase(mode, phase) ? ` — ${linked.title}` : ""}.`
-    if (isFocusPhase(mode, phase)) {
-      const row = { id: sessionKey.current ?? crypto.randomUUID(), at: endAt, min, task: linked?.title ?? null, taskId: linked?.id ?? null, course: linked?.course ?? null }
-      if (online) {
-        write(pendingKey, [...(read<FocusLog[]>(pendingKey) ?? []).filter(x => x.id !== row.id), row])
-        void flushPending()
-      } else {
-        setLog(l => {
-          const next = [...l.filter(x => x.id !== row.id), row].slice(-200)
-          write(logKey, next)
-          return next
-        })
-      }
-      sessionKey.current = null
+    if (mode === "pomo" && phase === "focus") pomoCount.current += 1
+    const next: Done["next"] =
+      mode === "pomo" && phase === "focus"
+        ? prefs.cycles > 0 && pomoCount.current % prefs.cycles === 0
+          ? { mode: "long", phase: "focus" }
+          : { mode: "pomo", phase: "break" }
+        : mode === "pomo" || (mode === "long" && longFromCycle.current)
+          ? { mode: "pomo", phase: "focus" }
+          : { mode, phase }
+    const d: Done = { mode, phase, min, next }
+    if (prefs.autoStart) {
+      alarm.start(false)
+      // let the clock settle at 00:00 for a beat, then roll straight into the next session
+      setTimeout(() => startNext(d, true), 1200)
+      toast({ tone: "info", title: doneCopy(d, cfg).title, desc: `${labelOf(next.mode, next.phase)} dimulai otomatis.` })
+    } else {
+      setDone(d)
+      alarm.start()
     }
-    try {
-      if (Notification.permission === "granted")
-        new Notification("Focus Timer — Trackademia", {
-          body: msg,
-          icon: "/icon.svg",
-        })
-    } catch {}
+    const msg = `Sesi ${labelOf(mode, phase).toLowerCase()} ${min} menit selesai${linked && isFocusPhase(mode, phase) ? ` — ${linked.title}` : ""}.`
+    if (isFocusPhase(mode, phase)) logFocus(endAt, min)
+    const sys = systemCopy(d, cfg, linked?.title ?? null)
+    notifySystem(sys.title, prefs.autoStart ? `${sys.body} Sesi berikutnya jalan otomatis.` : sys.body)
     if (online)
       void api("/api/notifications", {
         method: "POST",
@@ -329,7 +458,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       })
         .then(reloadNotifs)
         .catch(() => {})
-  }, [alarm, endAt, linked, mode, online, phase, reloadNotifs, hydrated, storageScope, pendingKey, logKey, flushPending, total])
+  }, [alarm, cfg, endAt, linked, logFocus, mode, online, phase, prefs.autoStart, prefs.cycles, reloadNotifs, startNext, hydrated, storageScope, toast, total])
 
   // tick against an end timestamp, so background-tab throttling can't drift the clock
   useEffect(() => {
@@ -343,7 +472,20 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
     // while a PiP window is open, drive the clock from it: it stays visible, so it isn't throttled like a hidden tab
     const host: Window = pip && !pip.closed ? pip : window
     const id = host.setInterval(tick, 250)
-    return () => host.clearInterval(id)
+    // a worker's timer keeps firing in a hidden tab (Chrome slows page timers there to once a minute),
+    // so the "waktunya istirahat" notification arrives on time even while the user is in another app
+    let worker: Worker | null = null
+    let url: string | null = null
+    try {
+      url = URL.createObjectURL(new Blob(["setInterval(function(){postMessage(0)},1000)"], { type: "text/javascript" }))
+      worker = new Worker(url)
+      worker.onmessage = tick
+    } catch {}
+    return () => {
+      host.clearInterval(id)
+      worker?.terminate()
+      if (url) URL.revokeObjectURL(url)
+    }
   }, [endAt, finish, pip])
 
   // remaining time in the tab title
@@ -445,16 +587,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       alarm.stop()
       const d = done
       setDone(null)
-      if (!d) return
-      const p: Phase = next && d.mode === "pomo" ? (d.phase === "focus" ? "break" : "focus") : d.phase
-      setPhase(p)
-      const s = minutesOf(d.mode, p, cfg) * 60
-      setTotal(s)
-      setLeft(s)
-      sessionKey.current = next ? crypto.randomUUID() : null
-      setEndAt(next ? Date.now() + s * 1000 : null)
+      if (d) startNext(d, next)
     },
-    [alarm, cfg, done]
+    [alarm, done, startNext]
   )
 
   const value = useMemo<Ctx>(() => {
@@ -465,6 +600,57 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       setLeft(l)
       setEndAt(Date.now() + l * 1000)
       setHidden(false)
+      // a click → the browser lets us ask, so the end-of-session notice can reach the user in other apps
+      const perm = notifyPermission()
+      if (perm === "default") void ensureNotifyPermission()
+      else if (perm === "denied" && !warnedBlocked.current) {
+        warnedBlocked.current = true
+        toast({ tone: "info", title: "Notifikasi timer diblokir", desc: NOTIFY_HELP.denied })
+      }
+    }
+    const remaining = left // kept current by the tick while running
+    const clock = `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`
+    const isFocus = isFocusPhase(mode, phase)
+    /** stop what's running now (keeping a focus session ≥ 1 min in the history) and load / start the target */
+    const switchTo = (m: Mode, p: Phase, run: boolean) => {
+      if (active && isFocus) {
+        const spent = total - remaining
+        if (spent >= 60) logFocus(Date.now(), Math.round(spent / 60))
+        else sessionKey.current = null
+      }
+      if (m !== mode) setModeState(m)
+      setPhase(p)
+      load(m, p, cfg)
+      if (run) {
+        sessionKey.current = crypto.randomUUID()
+        setEndAt(Date.now() + minutesOf(m, p, cfg) * 60 * 1000)
+      }
+    }
+    /** while something is running, ask first (santai copy); otherwise just switch */
+    const ask = (m: Mode, p: Phase) => {
+      const toFocus = isFocusPhase(m, p)
+      if (!active) return switchTo(m, p, false)
+      const mins = minutesOf(m, p, cfg)
+      const c: Omit<Confirm, "run"> =
+        isFocus && !toFocus
+          ? {
+              title: "Udahan dulu fokusnya?",
+              desc: `Sesi fokus yang lagi jalan (sisa ${clock}) bakal disudahi, terus langsung istirahat ${mins} menit.${total - remaining >= 60 ? ` ${Math.round((total - remaining) / 60)} menit fokusmu tetap kecatat kok.` : ""}`,
+              ok: "Iya, istirahat dulu",
+              cancel: "Lanjut fokus",
+              toBreak: true,
+            }
+          : !isFocus && toFocus
+            ? {
+                title: "Istirahatnya udah cukup?",
+                desc: `Sisa istirahat ${clock} bakal dilewati, langsung balik fokus ${mins} menit.`,
+                ok: "Gas, fokus lagi",
+                cancel: "Masih mau rehat",
+                toBreak: false,
+              }
+            : { title: `Pindah ke ${labelOf(m, p)}?`, desc: `Timer yang lagi jalan (sisa ${clock}) bakal dihentikan dulu.`, ok: "Iya, pindah", cancel: "Nggak jadi", toBreak: !toFocus }
+      // going between focus and a break starts the new session right away; same kind of session just loads
+      setConfirm({ ...c, run: () => switchTo(m, p, isFocus !== toFocus) })
     }
     const pause = () => {
       if (endAt === null) return
@@ -482,9 +668,14 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       endAt,
       done,
       closeDone,
+      confirm,
+      answerConfirm: (ok) => {
+        const c = confirm
+        setConfirm(null)
+        if (ok) c?.run()
+      },
       selectPhase: (p) => {
-        setPhase(p)
-        load(mode, p, cfg)
+        if (p !== phase) ask(mode, p)
       },
       panel,
       openPanel: () => {
@@ -506,6 +697,20 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         setAutoPipState(v)
         write(PIP_KEY, v)
       },
+      prefs,
+      setPrefs: (p) =>
+        setPrefsState((cur) => {
+          const next = { ...cur, ...p }
+          write(PREFS_KEY, next)
+          return next
+        }),
+      testAlarm: () => alarm.start(false),
+      clearLog: async () => {
+        if (online) await api("/api/focus/sessions", { method: "DELETE" })
+        write(logKey, [])
+        write(pendingKey, [])
+        setLog([])
+      },
       ambient,
       setAmbient: (v) => {
         setAmbientState(v)
@@ -518,15 +723,11 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       pause,
       toggle: () => (running ? pause() : start()),
       reset: () => load(mode, phase, cfg),
-      skip: () => {
-        const p: Phase = mode === "pomo" && phase === "focus" ? "break" : "focus"
-        setPhase(p)
-        load(mode, p, cfg)
-      },
+      skip: () => ask(mode, mode === "pomo" && phase === "focus" ? "break" : "focus"),
       setMode: (m) => {
-        setModeState(m)
-        setPhase("focus")
-        load(m, "focus", cfg)
+        if (m === mode) return
+        longFromCycle.current = false
+        ask(m, "focus")
       },
       setCfg: (c) => {
         const next = { ...cfg }
@@ -535,32 +736,64 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
         write(CFG_KEY, next)
         if (!active) load(mode, phase, next)
       },
-      link: (task) => { if (!active) setLinked(task) },
+      link: (task) => {
+        if (!active) setLinked(task)
+      },
     }
-  }, [active, ambient, autoPip, cfg, closeDone, closePip, done, endAt, hidden, left, linked, load, log, mode, hydrated, storageScope, openPip, panel, phase, pip, pipSupported, running, total])
+  }, [
+    active,
+    alarm,
+    ambient,
+    autoPip,
+    prefs,
+    cfg,
+    online,
+    logKey,
+    pendingKey,
+    closeDone,
+    closePip,
+    confirm,
+    done,
+    endAt,
+    hidden,
+    left,
+    linked,
+    load,
+    log,
+    logFocus,
+    mode,
+    hydrated,
+    storageScope,
+    openPip,
+    panel,
+    phase,
+    pip,
+    pipSupported,
+    running,
+    toast,
+    total,
+  ])
 
   return (
     <TimerCtx.Provider value={value}>
       {children}
       <DoneModal done={done} cfg={cfg} onClose={closeDone} />
+      <ConfirmModal confirm={confirm} onAnswer={value.answerConfirm} />
     </TimerCtx.Provider>
   )
 }
 
 /* ───────────── completion modal ───────────── */
-function DoneModal({ done, cfg, onClose }: { done: { mode: Mode; phase: Phase; min: number } | null; cfg: TimerCfg; onClose: (next: boolean) => void }) {
+function DoneModal({ done, cfg, onClose }: { done: Done | null; cfg: TimerCfg; onClose: (next: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(!!done, ref, () => onClose(false))
   if (typeof document === "undefined") return null
   const pf = done?.mode === "pomo" && done.phase === "focus"
   const pb = done?.mode === "pomo" && done.phase === "break"
-  const title = pf ? "Sesi fokus selesai!" : pb ? "Istirahat selesai!" : "Waktu habis!"
-  const desc = pf
-    ? `Kerja bagus! Ambil napas dulu — istirahat ${cfg.break} menit.`
-    : pb
-      ? `Siap kembali fokus ${cfg.focus} menit?`
-      : `Sesi ${done ? labelOf(done.mode, done.phase).toLowerCase() : ""} ${done?.min ?? 0} menit selesai.`
-  const cta = pf ? "Mulai istirahat" : pb ? "Fokus lagi" : "Ulangi"
+  const copy = done ? doneCopy(done, cfg) : null
+  const title = copy?.title ?? ""
+  const desc = copy?.desc ?? ""
+  const cta = copy?.cta ?? ""
   const Icon = pf ? PartyPopper : pb ? TimerIcon : Coffee
   return createPortal(
     <AnimatePresence>
@@ -614,6 +847,71 @@ function DoneModal({ done, cfg, onClose }: { done: { mode: Mode; phase: Phase; m
                 className="h-11 flex-[1.4] rounded-pill bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] text-sm font-semibold text-white shadow-[0_12px_28px_-12px_rgba(37,99,235,0.9)]"
               >
                 {cta}
+              </motion.button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
+  )
+}
+
+/* ───────────── "yakin mau ganti sesi?" ───────────── */
+function ConfirmModal({ confirm, onAnswer }: { confirm: Confirm | null; onAnswer: (ok: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(!!confirm, ref, () => onAnswer(false))
+  if (typeof document === "undefined") return null
+  return createPortal(
+    <AnimatePresence>
+      {confirm && (
+        <div className="fixed inset-0 z-[95] grid place-items-center px-4" role="alertdialog" aria-modal="true" aria-labelledby="ft-confirm-title" aria-describedby="ft-confirm-desc">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => onAnswer(false)} className="absolute inset-0 bg-[#040711]/55 backdrop-blur-sm" />
+          <motion.div
+            ref={ref}
+            initial={{ opacity: 0, y: 24, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 320, damping: 26 }}
+            className="surface relative w-full max-w-sm overflow-hidden rounded-xl p-6 text-center shadow-[var(--shadow-pop)]"
+          >
+            <div
+              aria-hidden
+              className="absolute inset-x-0 -top-24 mx-auto size-52 rounded-full opacity-50 blur-3xl"
+              style={{ background: `radial-gradient(closest-side, ${confirm.toBreak ? "var(--mk-emerald)" : "var(--brand-glow)"}, transparent)` }}
+            />
+            <motion.span
+              initial={{ scale: 0, rotate: -25 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ delay: 0.08, type: "spring", stiffness: 260, damping: 15 }}
+              className={cn(
+                "relative mx-auto grid size-14 place-items-center rounded-pill text-white",
+                confirm.toBreak ? "bg-[linear-gradient(135deg,#059669,#34D399)]" : "bg-[linear-gradient(135deg,#1D4ED8,#38BDF8)]"
+              )}
+            >
+              {confirm.toBreak ? <Coffee className="size-6" /> : <TimerIcon className="size-6" />}
+            </motion.span>
+            <h2 id="ft-confirm-title" className="relative mt-4 text-lg font-bold tracking-tight text-strong">
+              {confirm.title}
+            </h2>
+            <p id="ft-confirm-desc" className="relative mt-1.5 text-sm leading-relaxed text-body">
+              {confirm.desc}
+            </p>
+            <div className="relative mt-6 flex gap-2">
+              <button onClick={() => onAnswer(false)} className="h-11 flex-1 rounded-pill border border-line text-sm font-semibold text-strong hover:bg-muted">
+                {confirm.cancel}
+              </button>
+              <motion.button
+                whileTap={{ scale: 0.96 }}
+                onClick={() => onAnswer(true)}
+                className={cn(
+                  "h-11 flex-[1.3] rounded-pill text-sm font-semibold text-white",
+                  confirm.toBreak
+                    ? "bg-[linear-gradient(135deg,#059669,#10B981)] shadow-[0_12px_28px_-12px_rgba(16,185,129,0.9)]"
+                    : "bg-[linear-gradient(135deg,#1D4ED8,#3B82F6)] shadow-[0_12px_28px_-12px_rgba(37,99,235,0.9)]"
+                )}
+              >
+                {confirm.ok}
               </motion.button>
             </div>
           </motion.div>

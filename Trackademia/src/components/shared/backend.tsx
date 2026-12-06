@@ -1,7 +1,7 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
-import { API_URL, api, errorText } from "@/lib/api"
+import { API_URL, api, errorText, setUploadLimitMb } from "@/lib/api"
 import { useToast } from "./toast"
 
 /** null = still checking, true = backend reachable, false = offline (demo data, changes not saved). */
@@ -18,7 +18,14 @@ export function BackendProvider({ children }: { children: ReactNode }) {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 3500)
     fetch(`${API_URL}/api/health`, { signal: ctrl.signal })
-      .then((r) => !cancelled && setOnline(r.ok))
+      .then(async (r) => {
+        if (cancelled) return
+        if (r.ok) {
+          const info = (await r.json().catch(() => ({}))) as { maxUploadMb?: number }
+          if (info.maxUploadMb) setUploadLimitMb(info.maxUploadMb)
+        }
+        setOnline(r.ok)
+      })
       .catch(() => !cancelled && setOnline(false))
       .finally(() => clearTimeout(timer))
     return () => {

@@ -7,11 +7,13 @@ import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { useSemester, useUser } from "@/components/shared/user"
+import { firstName, useSemester, useUser } from "@/components/shared/user"
+import { useBackend } from "@/components/shared/backend"
 import { useGoogle } from "@/components/shared/google"
+import { useScheduleStats } from "./use-stats"
 import { useToast } from "@/components/shared/toast"
 import { useRemoteList } from "@/components/shared/backend"
-import { api } from "@/lib/api"
+import { api, downloadFile, errorText } from "@/lib/api"
 import { CountUp, Stat } from "@/components/shared/stat"
 import { cn } from "@/lib/utils"
 import { CourseList } from "./course-list"
@@ -28,14 +30,12 @@ import {
   INITIAL_SESSIONS,
   SEMESTER_WEEKS,
   addDays,
-  buildICS,
   clockOf,
   conflictIds,
   dayIndexOf,
   fmt,
   fmtWeekRange,
   mondayOf,
-  overlaps,
   semesterWeek,
   type DayIndex,
   type Session,
@@ -78,6 +78,7 @@ function Schedule() {
   const [syncing, setSyncing] = useState(false)
   const tmpSeq = useRef(0) // optimistic ids until the server returns the real one
   const google = useGoogle()
+  const online = useBackend()
   /** null = backend offline (demo); otherwise real Google Calendar connection */
   const gLive = google.status !== null
   const calConnected = !!google.status?.calendar.connected
@@ -124,11 +125,6 @@ function Schedule() {
 
   /* derived */
   const conflicts = useMemo(() => conflictIds(sessions), [sessions])
-  const clashPairs = useMemo(() => {
-    let n = 0
-    sessions.forEach((a, i) => sessions.slice(i + 1).forEach((b) => overlaps(a, b) && n++))
-    return n
-  }, [sessions])
   const query = q.trim().toLowerCase()
   const match = (s: Session) => {
     if (subject !== "all" && s.subject !== subject) return false
@@ -141,22 +137,9 @@ function Schedule() {
   const usedSubjects = courses.filter((c) => sessions.some((s) => s.subject === c.key)).map((c) => c.key)
   const detail = sessions.find((s) => s.id === detailId) ?? null
 
-  const stats = useMemo(() => {
-    const subs = Array.from(new Set(sessions.map((s) => s.subject)))
-    const perDay = [0, 1, 2, 3, 4, 5].map((d) => sessions.filter((s) => s.day === d).reduce((a, s) => a + s.end - s.start, 0))
-    const busiest = perDay.indexOf(Math.max(...perDay))
-    return {
-      subs,
-      sks: subs.reduce((a, k) => a + course(k).sks, 0),
-      count: sessions.length,
-      byType: { kuliah: sessions.filter((s) => s.type === "Kuliah").length, lain: sessions.filter((s) => s.type !== "Kuliah").length },
-      hours: perDay.reduce((a, b) => a + b, 0) / 60,
-      perDay,
-      busiest,
-      synced: sessions.filter((s) => s.synced).length,
-      linked: sessions.filter((s) => s.gcalLinked).length,
-    }
-  }, [sessions, course])
+  // the stat cards come from the backend (app/routers/schedule.py); highlighting clashes in the grid stays here
+  const stats = useScheduleStats(sessions)
+  const clashPairs = stats.clashPairs
 
   /* actions */
   const pulseSync = (msg?: { title: string; desc: string }) => {
@@ -230,15 +213,18 @@ function Schedule() {
       setSyncing(false)
     }
   }
-  const exportIcs = () => {
-    const blob = new Blob([buildICS(sessions, new Date(), course)], { type: "text/calendar;charset=utf-8" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = "jadwal-kuliah-trackademia.ics"
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    toast({ tone: "success", title: "jadwal-kuliah-trackademia.ics diunduh", desc: "Impor ke Google Calendar, Apple Calendar, atau Outlook." })
+  // the .ics file is built by the backend (GET /api/sessions/export.ics, app/routers/schedule.py)
+  const exportIcs = async () => {
+    if (!online) {
+      toast({ tone: "info", title: "Ekspor butuh server", desc: "Mode demo (offline) tidak bisa membuat file .ics." })
+      return
+    }
+    try {
+      const name = await downloadFile("/api/sessions/export.ics", "jadwal-kuliah-trackademia.ics")
+      toast({ tone: "success", title: `${name} diunduh`, desc: "Impor ke Google Calendar, Apple Calendar, atau Outlook." })
+    } catch (e) {
+      toast({ tone: "info", title: "Ekspor gagal", desc: errorText(e) })
+    }
   }
   const focusGap = (gap: number, after: Session) => {
     const n = Math.max(1, Math.floor(gap / 30))
@@ -260,7 +246,7 @@ function Schedule() {
         accent="tanpa bentrok."
         subtitle={
           <>
-            Hai {user.name.split(" ")[0]} ·{" "}
+            {firstName(user) ? `Hai ${firstName(user)} · ` : ""}
             {stats.count ? (
               <span className="num">
                 {stats.count} pertemuan/minggu · {stats.sks} SKS
@@ -287,12 +273,12 @@ function Schedule() {
       <motion.section variants={staggerParent(0.08, ready ? 0.4 : 0)} initial="hidden" animate={ready ? "show" : "hidden"} className="mb-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ringkasan jadwal">
         <motion.div variants={fadeUp}>
           <SpotlightCard className="h-full p-5">
-            <Stat icon={GraduationCap} label={`Total SKS · ${stats.subs.length} mata kuliah`} tone="cobalt">
+            <Stat icon={GraduationCap} label={`Total SKS · ${stats.courses.length} mata kuliah`} tone="cobalt">
               <CountUp to={stats.sks} />
             </Stat>
             <div className="relative z-10 mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full">
-              {stats.subs.map((k) => (
-                <motion.span key={k} layout title={`${course(k).name}: ${course(k).sks} SKS`} style={{ flex: course(k).sks, background: course(k).color }} />
+              {stats.courses.map(({ key: k, sks }) => (
+                <motion.span key={k} layout title={`${course(k).name}: ${sks} SKS`} style={{ flex: sks, background: course(k).color }} />
               ))}
             </div>
           </SpotlightCard>
@@ -303,8 +289,8 @@ function Schedule() {
               <CountUp to={stats.count} />
             </Stat>
             <p className="num relative z-10 mt-4 flex flex-wrap gap-1.5 text-[11px] whitespace-nowrap">
-              <span className="rounded-pill bg-mk-violet/12 px-2 py-0.5 font-semibold text-mk-violet">{stats.byType.kuliah} kuliah</span>
-              <span className="rounded-pill bg-muted px-2 py-0.5 font-semibold text-body">{stats.byType.lain} praktikum &amp; tutorial</span>
+              <span className="rounded-pill bg-mk-violet/12 px-2 py-0.5 font-semibold text-mk-violet">{stats.kuliah} kuliah</span>
+              <span className="rounded-pill bg-muted px-2 py-0.5 font-semibold text-body">{stats.other} praktikum &amp; tutorial</span>
             </p>
           </SpotlightCard>
         </motion.div>
@@ -314,13 +300,13 @@ function Schedule() {
               <CountUp to={stats.hours} decimals={1} suffix=" jam" />
             </Stat>
             <div className="relative z-10 mt-3 flex h-10 items-end gap-1">
-              {stats.perDay.map((m, i) => (
+              {stats.minutesPerDay.map((m, i) => (
                 <motion.span
                   key={i}
                   title={`${DAYS[i]}: ${(m / 60).toFixed(1)} jam`}
                   className="flex-1 rounded-t-[4px] bg-[linear-gradient(180deg,var(--mk-sky),color-mix(in_oklab,var(--mk-sky)_35%,transparent))]"
                   initial={{ height: 0 }}
-                  whileInView={{ height: `${Math.max(6, (m / Math.max(...stats.perDay, 1)) * 100)}%` }}
+                  whileInView={{ height: `${Math.max(6, (m / Math.max(...stats.minutesPerDay, 1)) * 100)}%` }}
                   viewport={{ once: true }}
                   animate={{ opacity: i === stats.busiest ? 1 : 0.45 }}
                   transition={{ delay: 0.2 + i * 0.05, duration: 0.6, ease: EASE }}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
+import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react"
 import {
   CalendarDays,
   FolderOpen,
@@ -29,10 +29,10 @@ import { NotificationsProvider } from "@/features/notifications/notifications"
 import { ToastProvider, useToast } from "@/components/shared/toast"
 import { CoursesProvider } from "@/components/shared/courses"
 import { BackendProvider } from "@/components/shared/backend"
-import { UserProvider, useUser } from "@/components/shared/user"
+import { UserProvider, firstName, useUser } from "@/components/shared/user"
 import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
-import { SIDEBAR_KEY } from "@/lib/theme-script"
+import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
 
 export const COMMAND_EVENT = "trackademia:command"
 
@@ -86,7 +86,16 @@ function AppIntro() {
       <motion.div className="relative flex flex-col items-center gap-5" animate={phase === "exit" ? { scale: 0.9, opacity: 0 } : {}} transition={{ duration: 0.4 }}>
         <LogoMark draw className="size-14" />
         <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3, ease: EASE }} className="text-lg font-bold tracking-tight text-strong">
-          Halo, {user.name.split(" ")[0]} <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang lagi.</span>
+          Halo
+          {/* the name fades in once the SSO account has loaded — never a placeholder name */}
+          <AnimatePresence>
+            {firstName(user) && (
+              <motion.span key="name" initial={{ opacity: 0, filter: "blur(6px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} transition={{ duration: 0.4, ease: EASE }}>
+                , {firstName(user)}
+              </motion.span>
+            )}
+          </AnimatePresence>{" "}
+          <span className="font-serif font-normal italic text-brand dark:text-glow">— selamat datang{firstName(user) ? " lagi" : ""}.</span>
         </motion.p>
         <div className="w-56">
           <div className="h-[3px] overflow-hidden rounded-full bg-line">
@@ -103,21 +112,9 @@ function AppIntro() {
 /** Full / icon-only sidebar on desktop. The state lives on `<html data-sidebar>` (set before paint by theme-script),
  *  so all layout reacts through the `collapsed:` CSS variant; React only mirrors it for the toggle's label. */
 function useSidebarCollapse() {
-  const [collapsed, setCollapsed] = useState(false)
-  useEffect(() => {
-    const t = setTimeout(() => setCollapsed(document.documentElement.dataset.sidebar === "collapsed"), 0)
-    return () => clearTimeout(t)
-  }, [])
-  // reads/writes the DOM only, so it is stable and safe to use from the keyboard listener
-  const toggle = useCallback(() => {
-    const next = document.documentElement.dataset.sidebar !== "collapsed"
-    if (next) document.documentElement.dataset.sidebar = "collapsed"
-    else delete document.documentElement.dataset.sidebar
-    try {
-      localStorage.setItem(SIDEBAR_KEY, next ? "collapsed" : "expanded")
-    } catch {}
-    setCollapsed(next)
-  }, [])
+  // shared with Pengaturan → Tampilan through <html data-sidebar>
+  const collapsed = useSidebarCollapsed()
+  const toggle = useCallback(() => setSidebarCollapsed(document.documentElement.dataset.sidebar !== "collapsed"), [])
   // Ctrl/⌘ + B, like most editors
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -227,7 +224,12 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
       </motion.div>
 
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3 lg:mt-3 lg:collapsed:mt-auto">
-        <button onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings })} title="Pengaturan" className="flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold text-body hover:bg-brand-soft hover:text-strong lg:justify-start lg:collapsed:justify-center">
+        <button
+          onClick={() => onNav({ key: "settings", label: "Pengaturan", icon: Settings, href: "/pengaturan" })}
+          title="Pengaturan"
+          aria-current={active === "settings" ? "page" : undefined}
+          className={cn("flex h-10 items-center justify-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors lg:justify-start lg:collapsed:justify-center", active === "settings" ? "bg-brand-soft text-brand dark:text-glow" : "text-body hover:bg-brand-soft hover:text-strong")}
+        >
           <Settings className="size-[18px]" />
           <span className="hidden lg:block lg:collapsed:hidden">Pengaturan</span>
         </button>
@@ -322,6 +324,9 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
             <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body sm:block">Ctrl K</kbd>
           </motion.button>
           <NotificationBell />
+          <Link href="/pengaturan" aria-label="Pengaturan" className="grid size-10 place-items-center rounded-pill border border-line text-strong transition-transform hover:bg-brand-soft active:scale-90 md:hidden">
+            <Settings className="size-[18px]" />
+          </Link>
           <ThemeToggle />
         </div>
       </div>
@@ -335,7 +340,10 @@ function ShellInner({ children }: { children: ReactNode }) {
   const { ready } = useIntro()
   const router = useRouter()
   const pathname = usePathname()
-  const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? ""
+  const active = NAV.find((n) => n.href && pathname.startsWith(n.href))?.key ?? (pathname.startsWith("/pengaturan") ? "settings" : "")
+  // on phones the floating mini-player sits just above the bottom nav — leave room so the last content can scroll clear of it
+  const timer = useFocusTimer()
+  const miniOnScreen = timer.active && !timer.hidden && !timer.panel && !pathname.startsWith("/focus")
   // shell persists across routes, so reset scroll ourselves when the page changes
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" })
@@ -362,7 +370,7 @@ function ShellInner({ children }: { children: ReactNode }) {
             <div className="absolute -top-40 right-[-10%] size-[42rem] animate-aurora rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 40%, transparent), transparent)" }} />
             <div className="absolute bottom-[-20%] left-[10%] size-[36rem] animate-aurora rounded-full opacity-30 blur-3xl [animation-delay:-8s]" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-glow) 35%, transparent), transparent)" }} />
           </div>
-          <div className="min-h-screen overflow-x-clip px-3 pb-28 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]">{children}</div>
+          <div className={cn("min-h-screen overflow-x-clip px-3 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] md:pr-5 md:pb-10 md:pl-[96px] lg:pl-[284px] lg:collapsed:pl-[96px]", miniOnScreen ? "pb-48" : "pb-28")} >{children}</div>
         </>
       )}
     </>

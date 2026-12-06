@@ -4,18 +4,18 @@ import { FocusAnalytics } from "@/features/focus-timer/analytics"
 
 import { useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, Brain, Coffee, Flame, Link2, Pause, PictureInPicture2, Play, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
+import { Brain, Coffee, Flame, Link2, Pause, PictureInPicture2, Play, RotateCcw, SkipForward, Sparkles, Timer } from "lucide-react"
 import { Topbar } from "@/components/layout/app-shell"
 import { useCourses } from "@/components/shared/courses"
 import { HeaderSecondary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal } from "@/components/shared/primitives"
-import { useToast } from "@/components/shared/toast"
+import { NotifyTest } from "@/components/shared/notify-test"
 import { useSemester } from "@/components/shared/user"
 import { useNow } from "@/hooks/use-now"
 import { cn } from "@/lib/utils"
 import { isDone } from "@/features/tasks/data"
 import { useTasks } from "@/features/tasks/use-tasks"
-import { PhaseSwitch, PopupSettings, fmtClock } from "./timer-ui"
+import { ClockText, CustomHint, PhaseSwitch, PopupSettings } from "./timer-ui"
 import { isFocusPhase, labelOf, useFocusTimer, type Mode, type TimerCfg } from "./timer"
 
 const MODES: [Mode, string, typeof Brain][] = [
@@ -28,7 +28,6 @@ const MODES: [Mode, string, typeof Brain][] = [
 export function FocusPage() {
   const sem = useSemester()
   const t = useFocusTimer()
-  const toast = useToast()
   const { tasks } = useTasks()
   const { courseOf } = useCourses()
   const nowDate = useNow(60_000)
@@ -55,23 +54,6 @@ export function FocusPage() {
   const R = 140
   const C = 2 * Math.PI * R
   const pct = t.total ? 1 - t.left / t.total : 0
-
-  const askNotif = async () => {
-    try {
-      const r = await Notification.requestPermission()
-      toast(
-        r === "granted"
-          ? {
-              tone: "success",
-              title: "Notifikasi browser aktif",
-              desc: "Kamu akan diberi tahu saat sesi selesai.",
-            }
-          : { tone: "info", title: "Izin notifikasi ditolak" }
-      )
-    } catch {
-      toast({ tone: "info", title: "Browser ini tidak mendukung notifikasi" })
-    }
-  }
 
   return (
     <>
@@ -186,10 +168,9 @@ export function FocusPage() {
                     {labelOf(t.mode, t.phase)}
                   </motion.p>
                 </AnimatePresence>
-                <p className="num mt-2 text-6xl font-semibold tracking-tight text-strong sm:text-7xl" role="timer" aria-live="off" aria-label={`Sisa waktu ${fmtClock(t.left)}`}>
-                  {fmtClock(t.left)}
-                </p>
+                <ClockText className="num mt-2 text-6xl font-semibold tracking-tight text-strong sm:text-7xl" />
                 <p className="mt-2 text-xs text-subtle">{t.running ? "Sedang berjalan" : t.active ? "Dijeda" : `${Math.round(t.total / 60)} menit`}</p>
+                <CustomHint />
               </div>
             </div>
           </div>
@@ -241,7 +222,7 @@ export function FocusPage() {
               className="h-11 w-full rounded-pill border border-line bg-[var(--bg-surface-solid)] px-4 text-sm font-semibold text-strong outline-none focus:border-brand"
             >
               <option value="">Tanpa tugas — fokus bebas</option>
-              {t.linked && !open.some(x => x.id === t.linked?.id) && <option value={t.linked.id}>{t.linked.title}</option>}
+              {t.linked && !open.some((x) => x.id === t.linked?.id) && <option value={t.linked.id}>{t.linked.title}</option>}
               {open.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.title}
@@ -282,6 +263,11 @@ export function FocusPage() {
           <Reveal delay={0.12} className="surface rounded-xl p-5">
             <h2 className="mb-3 text-sm font-bold text-strong">Pop-up & suara</h2>
             <PopupSettings />
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="text-xs font-semibold text-strong">Notifikasi saat waktu habis</p>
+              <p className="mt-0.5 mb-2 text-[11px] text-subtle">Muncul walau kamu lagi di aplikasi lain.</p>
+              <NotifyTest />
+            </div>
           </Reveal>
 
           <Reveal delay={0.15} className="surface rounded-xl p-5">
@@ -304,9 +290,6 @@ export function FocusPage() {
           <Reveal delay={0.2} className="surface rounded-xl p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-strong">Riwayat sesi</h2>
-              <button onClick={() => void askNotif()} className="flex items-center gap-1 rounded-pill px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand-soft dark:text-glow">
-                <BellRing className="size-3.5" /> Notifikasi browser
-              </button>
             </div>
             {t.log.length === 0 ? (
               <p className="mt-3 text-xs text-subtle">Belum ada sesi fokus selesai. Mulai satu sekarang!</p>

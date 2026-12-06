@@ -13,7 +13,7 @@ from ..google import calendar as gcal
 from ..google import client_for
 from ..google.client import GoogleError
 from ..models import ClassSession, ClassType, User
-from ..schemas import Conflict, SessionIn, SessionOut, SessionPatch
+from ..schemas import Conflict, Model, SessionIn, SessionOut, SessionPatch
 
 router = APIRouter(prefix="/api/sessions", tags=["jadwal kuliah"])
 
@@ -118,15 +118,65 @@ def delete_session(sid: str, db: DB, user: CurrentUser):
     return Response(status_code=204)
 
 
+class CourseSks(Model):
+    key: str
+    sks: int
+
+
+class ScheduleStats(Model):
+    """Numbers on the Jadwal Kuliah stat cards."""
+
+    #: courses that have at least one session, in schedule order (for the SKS bar)
+    courses: list[CourseSks]
+    sks: int
+    #: sessions per week, split into Kuliah vs everything else
+    count: int
+    kuliah: int
+    other: int
+    #: class minutes per day, Senin … Sabtu
+    minutes_per_day: list[int]
+    hours: float
+    #: index of the busiest day (0 = Senin)
+    busiest: int
+    #: marked for Google Calendar / actually linked to a Google event
+    synced: int
+    linked: int
+    #: pairs of sessions that overlap
+    clash_pairs: int
+
+
+def _clash_pairs(items: list[ClassSession]) -> list[tuple[ClassSession, ClassSession]]:
+    return [(a, b) for i, a in enumerate(items) for b in items[i + 1 :] if a.day == b.day and a.start < b.end and b.start < a.end]
+
+
+def schedule_stats(items: list[ClassSession]) -> ScheduleStats:
+    seen: dict[str, int] = {}
+    for s in items:
+        seen.setdefault(s.course.key, s.course.sks or 0)
+    per_day = [sum(s.end - s.start for s in items if s.day == d) for d in range(6)]
+    return ScheduleStats(
+        courses=[CourseSks(key=k, sks=v) for k, v in seen.items()],
+        sks=sum(seen.values()),
+        count=len(items),
+        kuliah=sum(1 for s in items if s.type == "Kuliah"),
+        other=sum(1 for s in items if s.type != "Kuliah"),
+        minutes_per_day=per_day,
+        hours=sum(per_day) / 60,
+        busiest=per_day.index(max(per_day)),
+        synced=sum(1 for s in items if s.synced),
+        linked=sum(1 for s in items if s.gcal_event_id),
+        clash_pairs=len(_clash_pairs(items)),
+    )
+
+
+@router.get("/stats", response_model=ScheduleStats, name="Statistik jadwal")
+def stats(db: DB, user: CurrentUser):
+    return schedule_stats(_all(db, user))
+
+
 @router.get("/conflicts", response_model=list[Conflict], name="Jadwal yang bentrok")
 def conflicts(db: DB, user: CurrentUser):
-    items = _all(db, user)
-    out: list[Conflict] = []
-    for i, a in enumerate(items):
-        for b in items[i + 1 :]:
-            if a.day == b.day and a.start < b.end and b.start < a.end:
-                out.append(Conflict(a=a.id, b=b.id))
-    return out
+    return [Conflict(a=a.id, b=b.id) for a, b in _clash_pairs(_all(db, user))]
 
 
 def _ics_escape(text: str) -> str:

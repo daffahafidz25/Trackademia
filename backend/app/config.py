@@ -35,6 +35,23 @@ def _sqlite_url(url: str) -> str:
     return url
 
 
+def _database_url(url: str) -> str:
+    """Accept the URL exactly as hosts hand it out. Render/Railway/Heroku give `postgres://…` or `postgresql://…`;
+    SQLAlchemy needs the driver named (`postgresql+psycopg://…`, psycopg 3 from requirements.txt)."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return _sqlite_url(url)
+
+
+def _file_storage(value: str, database_url: str) -> str:
+    """FILE_STORAGE if set ("disk" / "db"), else disk next to SQLite and db next to a hosted database."""
+    value = value.strip().lower()
+    if value in ("disk", "db"):
+        return value
+    return "disk" if _database_url(database_url).startswith("sqlite") else "db"
+
+
 def _path(value: str) -> Path:
     p = Path(value)
     return p if p.is_absolute() else (BASE_DIR / p).resolve()
@@ -42,13 +59,16 @@ def _path(value: str) -> Path:
 
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = _sqlite_url(os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
+    database_url: str = _database_url(os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'trackademia.db'}"))
     upload_dir: Path = _path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
     cors_origins: list[str] = field(default_factory=lambda: _list(os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")))
     #: label of the active semester — files are stored under Academic Tracker/<semester>/<matkul>
     semester: str = os.getenv("SEMESTER", "Semester 3")
-    #: maximum size of one uploaded file (MB)
+    #: maximum size of one uploaded file (MB). On Vercel keep it ≤ 4: the platform rejects request bodies over ~4.5 MB.
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "25"))
+    #: where upload bytes live: "disk" (UPLOAD_DIR) or "db" (table file_blobs — for hosts without a persistent disk).
+    #: Default: disk with SQLite (local development), db with any other database (e.g. Neon on Vercel).
+    file_storage: str = _file_storage(os.getenv("FILE_STORAGE", ""), os.getenv("DATABASE_URL", "sqlite://"))
     #: seed demo data (user Nadia + contoh jadwal & file) on first start
     seed_demo: bool = os.getenv("SEED_DEMO", "1") == "1"
 

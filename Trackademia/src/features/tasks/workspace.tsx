@@ -4,6 +4,7 @@ import { useCallback, useState } from "react"
 import { useToast } from "@/components/shared/toast"
 import { errorText } from "@/lib/api"
 import { useNow } from "@/hooks/use-now"
+import { readTaskDefaults } from "@/lib/preferences"
 import { useNotifs } from "@/features/notifications/notifications"
 import { isDone, type Task } from "./data"
 import { ReminderModal } from "./reminder-modal"
@@ -29,12 +30,15 @@ export function useTaskWorkspace() {
           id: "",
           title: "",
           subject: null,
-          level: 1,
+          level: readTaskDefaults().level,
           // default: a week from now, 23:59 (read in a click handler, never during render)
           deadline: (() => {
+            // defaults from Pengaturan → Akademik (read in the click handler, never during render)
+            const def = readTaskDefaults()
+            const [hh, mm] = def.time.split(":").map(Number)
             const d = new Date()
-            d.setDate(d.getDate() + 7)
-            d.setHours(23, 59, 0, 0)
+            d.setDate(d.getDate() + def.days)
+            d.setHours(hh || 0, mm || 0, 0, 0)
             return d.getTime()
           })(),
           reminder: true,

@@ -6,12 +6,13 @@ import { ChevronDown, GripVertical, Link2, Maximize2, Minus, Pause, PictureInPic
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useCourses } from "@/components/shared/courses"
+import { NotifyTest } from "@/components/shared/notify-test"
 import { useToast } from "@/components/shared/toast"
 import { cn } from "@/lib/utils"
 import { isDone } from "@/features/tasks/data"
 import { useTasks } from "@/features/tasks/use-tasks"
 import { labelOf, useFocusTimer } from "./timer"
-import { DurationFields, ModePills, PhaseSwitch, PopupSettings, TimerRing, btnGhost, btnPrimary, fmtClock } from "./timer-ui"
+import { ClockText, CustomHint, DurationFields, ModePills, PhaseSwitch, PopupSettings, TimerRing, btnGhost, btnPrimary, fmtClock } from "./timer-ui"
 
 export { fmtClock }
 
@@ -199,13 +200,12 @@ function Panel({ constraints }: { constraints: React.RefObject<HTMLDivElement | 
         <div className="grid place-items-center pt-1">
           <TimerRing size={176} stroke={11}>
             <div>
-              <p className="num text-[2.6rem] leading-none font-semibold tracking-tight text-strong" role="timer" aria-live="off" aria-label={`Sisa waktu ${fmtClock(t.left)}`}>
-                {fmtClock(t.left)}
-              </p>
+              <ClockText className="num text-[2.6rem] leading-none font-semibold tracking-tight text-strong" />
               <p className="mt-1.5 text-xs font-semibold text-subtle">
                 {labelOf(t.mode, t.phase)}
                 {t.active && !t.running ? " · dijeda" : ""}
               </p>
+              <CustomHint />
             </div>
           </TimerRing>
         </div>
@@ -227,6 +227,10 @@ function Panel({ constraints }: { constraints: React.RefObject<HTMLDivElement | 
 
         <div className="border-t border-line pt-3">
           <PopupSettings />
+          <div className="mt-3">
+            <p className="mb-1.5 text-xs font-semibold text-strong">Notifikasi saat waktu habis</p>
+            <NotifyTest />
+          </div>
         </div>
         <div className="flex justify-end">
           <Link href="/focus" onClick={t.closePanel} className="shrink-0 text-[11px] font-semibold text-brand hover:underline dark:text-glow">

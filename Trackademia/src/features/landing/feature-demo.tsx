@@ -1,15 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import {
-  AnimatePresence,
-  animate,
-  motion,
-  useInView,
-  useMotionValue,
-  useSpring,
-  useTransform,
-} from "motion/react"
+import { AnimatePresence, animate, motion, useInView, useMotionValue, useSpring, useTransform } from "motion/react"
 import {
   Bell,
   CalendarDays,
@@ -30,6 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { WrappedPreview } from "./wrapped-preview"
 import { EASE, SubjectChip, type SubjectKey } from "@/components/shared/primitives"
 
 type SceneKey = "tugas" | "kalender" | "timer" | "file" | "wrapped"
@@ -61,8 +54,8 @@ const POPUPS: Record<SceneKey, { left: Popup; right: Popup }> = {
     right: { icon: FileText, title: "Ditandai: Soal Ujian", sub: "UTS-BasDat-2025.pdf", tone: "indigo" },
   },
   wrapped: {
-    left: { icon: Sparkles, title: "Persona kamu", sub: "The Night Owl Strategist", tone: "violet" },
-    right: { icon: CheckCircle2, title: "94% tepat waktu", sub: "Naik 12% dari semester lalu", tone: "emerald" },
+    left: { icon: Sparkles, title: "Persona kamu", sub: "The Deadline Slayer", tone: "violet" },
+    right: { icon: CheckCircle2, title: "94% tepat waktu", sub: "Rata-rata selesai 19 jam lebih awal", tone: "emerald" },
   },
 }
 type Popup = { icon: LucideIcon; title: string; sub: string; tone: string }
@@ -118,11 +111,7 @@ export function FeatureDemo({ start }: { start: boolean }) {
     <div ref={wrapRef} className="relative mx-auto w-full max-w-5xl">
       {/* tabs */}
       <div className="mb-6 flex justify-center">
-        <div
-          role="tablist"
-          aria-label="Demo fitur Trackademia"
-          className="glass relative flex max-w-full gap-1 overflow-x-auto rounded-pill p-1.5 [scrollbar-width:none]"
-        >
+        <div role="tablist" aria-label="Demo fitur Trackademia" className="glass relative flex max-w-full gap-1 overflow-x-auto rounded-pill p-1.5 [scrollbar-width:none]">
           {SCENES.map((s, i) => {
             const Icon = s.icon
             const isActive = i === active
@@ -194,10 +183,7 @@ export function FeatureDemo({ start }: { start: boolean }) {
           className="glass relative overflow-hidden rounded-xl p-1.5 shadow-[var(--shadow-pop)]"
         >
           {/* glow edge */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-10 -top-px h-px bg-[linear-gradient(90deg,transparent,var(--brand-glow),transparent)]"
-          />
+          <div aria-hidden className="pointer-events-none absolute inset-x-10 -top-px h-px bg-[linear-gradient(90deg,transparent,var(--brand-glow),transparent)]" />
           <div className="surface overflow-hidden rounded-[22px]">
             {/* window chrome */}
             <div className="flex items-center gap-3 border-b border-line px-4 py-3">
@@ -226,18 +212,9 @@ export function FeatureDemo({ start }: { start: boolean }) {
                       key={i}
                       aria-label={i === 0 ? "Dashboard" : SCENES[i - 1].label}
                       onClick={() => i > 0 && setActive(i - 1)}
-                      className={cn(
-                        "relative grid size-10 place-items-center rounded-md transition-colors",
-                        isActive ? "text-brand dark:text-glow" : "text-subtle hover:text-strong"
-                      )}
+                      className={cn("relative grid size-10 place-items-center rounded-md transition-colors", isActive ? "text-brand dark:text-glow" : "text-subtle hover:text-strong")}
                     >
-                      {isActive && (
-                        <motion.span
-                          layoutId="demo-side"
-                          className="absolute inset-0 rounded-md bg-brand-soft"
-                          transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                        />
-                      )}
+                      {isActive && <motion.span layoutId="demo-side" className="absolute inset-0 rounded-md bg-brand-soft" transition={{ type: "spring", stiffness: 380, damping: 32 }} />}
                       <Icon className="relative size-[18px]" />
                     </button>
                   )
@@ -341,26 +318,15 @@ function TasksScene() {
         <SceneHeader title="Daftar Tugas" sub="7 aktif · 2 deadline minggu ini" />
         <div className="mb-3 flex flex-wrap gap-1.5">
           {filters.map((f, i) => (
-            <span
-              key={f}
-              className={cn(
-                "relative rounded-pill px-2.5 py-1 text-[11px] font-semibold transition-colors",
-                i === filterIdx ? "text-white" : "bg-muted text-body"
-              )}
-            >
-              {i === filterIdx && (
-                <motion.span layoutId="task-filter" className="absolute inset-0 rounded-pill bg-brand" transition={{ type: "spring", stiffness: 400, damping: 30 }} />
-              )}
+            <span key={f} className={cn("relative rounded-pill px-2.5 py-1 text-[11px] font-semibold transition-colors", i === filterIdx ? "text-white" : "bg-muted text-body")}>
+              {i === filterIdx && <motion.span layoutId="task-filter" className="absolute inset-0 rounded-pill bg-brand" transition={{ type: "spring", stiffness: 400, damping: 30 }} />}
               <span className="relative">{f}</span>
             </span>
           ))}
         </div>
 
         {/* focal task */}
-        <motion.div
-          layout
-          className="mb-2 rounded-lg border border-brand/30 bg-brand-soft/60 p-3.5 dark:bg-brand-soft/40"
-        >
+        <motion.div layout className="mb-2 rounded-lg border border-brand/30 bg-brand-soft/60 p-3.5 dark:bg-brand-soft/40">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-strong">Tugas 3 — Integral Parsial</p>
@@ -383,11 +349,7 @@ function TasksScene() {
           </div>
           <div className="flex items-center gap-3">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
-              <motion.div
-                className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]"
-                animate={{ width: `${pct}%` }}
-                transition={{ type: "spring", stiffness: 120, damping: 20 }}
-              />
+              <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" animate={{ width: `${pct}%` }} transition={{ type: "spring", stiffness: 120, damping: 20 }} />
             </div>
             <span className="num w-9 text-right text-xs font-semibold text-strong">{pct}%</span>
           </div>
@@ -467,12 +429,7 @@ function CalendarScene() {
         title="Jadwal Minggu Ini"
         sub="18–22 Nov 2026 · Semester Gasal"
         right={
-          <motion.span
-            className={cn(
-              "flex items-center gap-1.5 rounded-pill px-2.5 py-1 text-[11px] font-semibold",
-              step >= 2 ? "bg-mk-emerald/15 text-mk-emerald" : "bg-muted text-body"
-            )}
-          >
+          <motion.span className={cn("flex items-center gap-1.5 rounded-pill px-2.5 py-1 text-[11px] font-semibold", step >= 2 ? "bg-mk-emerald/15 text-mk-emerald" : "bg-muted text-body")}>
             <motion.span animate={step === 1 ? { rotate: 360 } : {}} transition={{ repeat: step === 1 ? Infinity : 0, duration: 0.8, ease: "linear" }}>
               {step >= 2 ? <Check className="size-3.5" /> : <RefreshCw className="size-3.5" />}
             </motion.span>
@@ -527,11 +484,7 @@ function CalendarScene() {
       </div>
       <AnimatePresence>
         {step >= 2 && (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mt-3 flex items-center gap-2 rounded-md border border-line bg-muted px-3 py-2 text-[12px] text-body"
-          >
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-3 flex items-center gap-2 rounded-md border border-line bg-muted px-3 py-2 text-[12px] text-body">
             <CalendarCheck2 className="size-4 text-mk-emerald" />
             <span>
               <b className="text-strong">Deadline Basis Data</b> otomatis muncul di Google Calendar kamu.
@@ -722,74 +675,20 @@ function FileScene() {
   )
 }
 
-/* ───────────────────────────── Scene: Wrapped ───────────────────────────── */
+/* ───────────────────────────── Scene: Wrapped ─────────────────────────────
+   The real player (features/wrapped) in miniature — see landing/wrapped-preview. */
 function WrappedScene() {
-  const step = useStep(3, 1300, 200)
   return (
-    <div className="grid h-full items-center gap-6 md:grid-cols-[220px_1fr]">
-      <div className="relative mx-auto aspect-[9/16] h-full max-h-[360px] overflow-hidden rounded-xl bg-[linear-gradient(160deg,#0B1B4D_0%,#1D4ED8_55%,#38BDF8_120%)] p-4 text-white shadow-[0_20px_50px_-15px_rgba(29,78,216,0.8)]">
-        <div className="flex gap-1">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/25">
-              <motion.div
-                className="h-full bg-white"
-                initial={{ width: "0%" }}
-                animate={{ width: i < step ? "100%" : i === step ? "60%" : "0%" }}
-                transition={{ duration: 1.2, ease: "linear" }}
-              />
-            </div>
-          ))}
-        </div>
-        <div aria-hidden className="absolute -right-10 -bottom-10 size-44 animate-spin-slow rounded-full border-[18px] border-white/10" />
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={Math.min(step, 2)}
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -16 }}
-            transition={{ duration: 0.5, ease: EASE }}
-            className="relative mt-8"
-          >
-            {step <= 0 && (
-              <>
-                <p className="text-xs opacity-80">Semester ini kamu menuntaskan</p>
-                <p className="num mt-2 text-6xl font-bold">
-                  <Counter to={128} />
-                </p>
-                <p className="mt-1 font-serif text-2xl italic">tugas.</p>
-              </>
-            )}
-            {step === 1 && (
-              <>
-                <p className="text-xs opacity-80">Matkul paling sibuk</p>
-                <p className="mt-2 text-3xl leading-tight font-bold">Basis Data</p>
-                <p className="num mt-2 text-sm opacity-90">31 tugas · 42 jam fokus</p>
-              </>
-            )}
-            {step >= 2 && (
-              <>
-                <p className="text-xs opacity-80">Persona kamu</p>
-                <p className="mt-2 font-serif text-3xl leading-tight italic">The Night Owl Strategist</p>
-                <p className="mt-2 text-xs opacity-90">Paling produktif: Kamis, 21.00</p>
-              </>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-      <div className="hidden grid-cols-2 gap-3 md:grid">
+    <div className="grid h-full items-stretch gap-4 md:grid-cols-[1.35fr_1fr]">
+      <WrappedPreview compact interval={2000} className="h-full min-h-[260px]" />
+      <div className="hidden grid-cols-2 content-center gap-3 md:grid">
         {[
           { l: "Tepat waktu", v: 94, s: "%" },
           { l: "File diarsipkan", v: 216, s: "" },
-          { l: "Jam fokus", v: 186, s: "j" },
-          { l: "Rata-rata lebih awal", v: 19, s: "j" },
+          { l: "Waktu fokus", v: 186, s: " j" },
+          { l: "Lebih awal (rata-rata)", v: 19, s: " j" },
         ].map((k, i) => (
-          <motion.div
-            key={k.l}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 + i * 0.08, ease: EASE }}
-            className="rounded-lg border border-line p-4"
-          >
+          <motion.div key={k.l} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.08, ease: EASE }} className="rounded-lg border border-line p-4">
             <p className="text-[11px] font-semibold tracking-wide text-subtle uppercase">{k.l}</p>
             <p className="mt-1 text-3xl font-bold text-strong">
               <Counter to={k.v} suffix={k.s} />

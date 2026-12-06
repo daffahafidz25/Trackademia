@@ -1,22 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { AlbumCover, RecapCard, TicketCard } from "./wrapped-preview"
+import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import {
-  ArrowLeftRight,
-  BarChart3,
-  Bell,
-  CalendarDays,
-  FileText,
-  FolderOpen,
-  ListTodo,
-  Pause,
-  Play,
-  RotateCcw,
-  Sparkles,
-  Timer,
-  type LucideIcon,
-} from "lucide-react"
+import { ArrowLeftRight, BarChart3, Bell, CalendarDays, FileText, FolderOpen, ListTodo, Pause, Play, RotateCcw, Sparkles, Timer, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { TaskTrackerCard } from "@/features/task-tracker/task-tracker-card"
 import { EASE, SectionHeading, SpotlightCard, fadeUp, staggerParent, type SubjectKey } from "@/components/shared/primitives"
@@ -40,12 +27,7 @@ function CardHead({ icon: Icon, kicker, title, desc }: { icon: LucideIcon; kicke
 function CalendarCard() {
   return (
     <SpotlightCard className="flex h-full flex-col p-6 sm:p-7">
-      <CardHead
-        icon={CalendarDays}
-        kicker="Google Calendar"
-        title="Sinkron dua arah."
-        desc="Ubah deadline di Trackademia, Google Calendar ikut berubah — dan sebaliknya."
-      />
+      <CardHead icon={CalendarDays} kicker="Google Calendar" title="Sinkron dua arah." desc="Ubah deadline di Trackademia, Google Calendar ikut berubah — dan sebaliknya." />
       <div className="relative z-10 mt-6 flex flex-1 items-center justify-between gap-2">
         <div className="grid size-16 place-items-center rounded-lg bg-[linear-gradient(135deg,#1D4ED8,#38BDF8)] text-white shadow-[0_12px_30px_-10px_rgba(37,99,235,0.8)]">
           <ListTodo className="size-7" />
@@ -189,41 +171,60 @@ function TimerCard() {
   )
 }
 
-/* ───────────── 4. Semester Wrapped (fan cards) ───────────── */
+/* ───────────── 4. Semester Wrapped (same look as the real player: album + chapter cards) ───────────── */
 function WrappedCard() {
+  // the fan is laid out on a fixed 520×250 "stage" and scaled down as a whole, so on a phone it keeps the same
+  // proportions instead of the cards' minimum text sizes making them taller than the space they have
+  const STAGE_W = 520
+  const STAGE_H = 250
+  const box = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setScale(Math.min(1, e.contentRect.width / STAGE_W)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const cards = [
-    { t: "128", s: "tugas tuntas", bg: "linear-gradient(160deg,#0B1B4D,#1D4ED8)" },
-    { t: "94%", s: "tepat waktu", bg: "linear-gradient(160deg,#1D4ED8,#38BDF8)" },
-    { t: "Night Owl", s: "persona kamu", bg: "linear-gradient(160deg,#312E81,#4F46E5 60%,#38BDF8)" },
+    { k: "ticket", el: <TicketCard className="w-full" />, w: 150, rest: { rotate: -11, x: -150, y: 18 }, hover: { rotate: -15, x: -176, y: 6 } },
+    { k: "album", el: <AlbumCover className="w-full" />, w: 196, rest: { rotate: 0, x: 0, y: -2 }, hover: { rotate: -3, x: 0, y: -12 } },
+    { k: "recap", el: <RecapCard className="w-full" />, w: 150, rest: { rotate: 10, x: 156, y: 22 }, hover: { rotate: 14, x: 182, y: 8 } },
   ]
   return (
     <SpotlightCard className="group flex h-full flex-col p-6 sm:p-8">
       <CardHead
         icon={Sparkles}
         kicker="Semester Wrapped"
-        title="Kilas balik semester, gaya story."
-        desc="Total tugas, matkul tersibuk, hari paling produktif — ditutup dengan persona unik yang bisa kamu bagikan."
+        title="Satu semester, diputar ulang."
+        desc="8 bagian cerita — tugas tuntas, matkul tersibuk, ketepatan deadline, ritme & waktu fokus — ditutup kartu persona PNG."
       />
-      <div className="relative z-10 mt-6 flex h-52 flex-1 items-end justify-center">
-        {cards.map((c, i) => (
+      <div ref={box} className="relative z-10 mt-6 flex flex-1 items-end justify-center" style={{ minHeight: STAGE_H * scale }}>
+        <div
+          aria-hidden
+          className="absolute inset-x-0 inset-y-1 -z-10 rounded-2xl bg-[radial-gradient(ellipse_at_70%_60%,#593c73,transparent_65%),#18141b] opacity-90 transition-opacity group-hover:opacity-100"
+        />
+        <div className="relative shrink-0" style={{ width: STAGE_W * scale, height: STAGE_H * scale }}>
           <motion.div
-            key={c.s}
-            className="absolute bottom-0 flex h-48 w-32 flex-col justify-end rounded-lg p-3.5 text-white shadow-[0_18px_40px_-14px_rgba(29,78,216,0.8)]"
-            style={{ background: c.bg, zIndex: i === 1 ? 3 : 1 }}
-            initial={false}
-            animate={{ rotate: (i - 1) * 9, x: (i - 1) * 84, y: i === 1 ? 0 : 14 }}
-            transition={{ type: "spring", stiffness: 200, damping: 20 }}
-            whileHover={{ y: -14, rotate: 0, zIndex: 5 }}
+            initial="rest"
+            animate="rest"
+            whileHover="hover"
+            className="@container absolute top-0 left-0 flex origin-top-left items-center justify-center"
+            style={{ width: STAGE_W, height: STAGE_H, scale }}
           >
-            <div className="absolute top-3 right-3 left-3 flex gap-1">
-              {[0, 1, 2].map((k) => (
-                <span key={k} className={cn("h-0.5 flex-1 rounded-full", k <= i ? "bg-white" : "bg-white/30")} />
-              ))}
-            </div>
-            <p className={cn("leading-none font-bold", c.t.length > 5 ? "font-serif text-2xl font-normal italic" : "num text-3xl")}>{c.t}</p>
-            <p className="mt-1 text-[11px] opacity-85">{c.s}</p>
+            {cards.map((c, i) => (
+              <motion.div
+                key={c.k}
+                className="absolute"
+                style={{ width: c.w, zIndex: c.k === "album" ? 3 : i }}
+                variants={{ rest: c.rest, hover: c.hover }}
+                transition={{ type: "spring", stiffness: 200, damping: 20 }}
+              >
+                {c.el}
+              </motion.div>
+            ))}
           </motion.div>
-        ))}
+        </div>
       </div>
     </SpotlightCard>
   )
@@ -254,10 +255,7 @@ function FileCard() {
           <button
             key={t}
             onClick={() => setTag(t)}
-            className={cn(
-              "relative shrink-0 rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors",
-              tag === t ? "text-white" : "bg-muted text-body hover:text-strong"
-            )}
+            className={cn("relative shrink-0 rounded-pill px-3 py-1 text-[11px] font-semibold transition-colors", tag === t ? "text-white" : "bg-muted text-body hover:text-strong")}
           >
             {tag === t && <motion.span layoutId="file-tag" className="absolute inset-0 rounded-pill bg-brand" transition={{ type: "spring", stiffness: 420, damping: 32 }} />}
             <span className="relative">{t}</span>
@@ -393,7 +391,11 @@ function StatsCard() {
 export function Bento() {
   return (
     <section id="fitur" className="relative py-28 sm:py-36">
-      <div aria-hidden className="pointer-events-none absolute top-40 left-1/2 -z-10 size-[50rem] -translate-x-1/2 rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 30%, transparent), transparent)" }} />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-40 left-1/2 -z-10 size-[50rem] -translate-x-1/2 rounded-full opacity-40 blur-3xl"
+        style={{ background: "radial-gradient(closest-side, color-mix(in oklab, var(--brand-primary) 30%, transparent), transparent)" }}
+      />
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <SectionHeading
           eyebrow="Fitur unggulan"

@@ -1,7 +1,9 @@
 "use client"
 
+import { useState } from "react"
 import { motion } from "motion/react"
 import { FileSpreadsheet, FileText, FileType2, Image as ImageIcon, NotebookPen, Presentation, type LucideIcon } from "lucide-react"
+import { API_URL } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useCatalog } from "./catalog"
 import { type DocType, type Ext, type FileItem } from "./data"
@@ -87,7 +89,12 @@ export function DocPaper({ file, page, compact = false }: { file: FileItem; page
   }
 
   return (
-    <div className={cn("relative mx-auto aspect-[1/1.32] w-full overflow-hidden rounded-[6px] bg-white text-[#0b1530] shadow-[0_20px_50px_-20px_rgba(11,21,48,0.5)] dark:bg-[#e9eef9]", compact ? "p-3" : "p-[8%]")}>
+    <div
+      className={cn(
+        "relative mx-auto aspect-[1/1.32] w-full overflow-hidden rounded-[6px] bg-white text-[#0b1530] shadow-[0_20px_50px_-20px_rgba(11,21,48,0.5)] dark:bg-[#e9eef9]",
+        compact ? "p-3" : "p-[8%]"
+      )}
+    >
       <div className="flex items-center justify-between">
         <span className="text-[9px] font-bold tracking-widest uppercase" style={{ color: subj.color }}>
           {subj.name}
@@ -145,13 +152,36 @@ export function DocPaper({ file, page, compact = false }: { file: FileItem; page
   )
 }
 
-/** Small stacked-paper thumbnail for grid view */
+/** Real first-page thumbnails exist for PDFs and images (rendered by the backend) and for Office files copied to Drive. */
+const hasThumb = (file: FileItem) => !!file.hasContent && (file.ext === "pdf" || file.ext === "jpg" || !!file.driveLink)
+
+/** Small stacked-paper thumbnail for grid view: the file's real first page once it loads, the illustration until then. */
 export function PaperThumb({ file }: { file: FileItem }) {
+  const [state, setState] = useState<"loading" | "ready" | "none">("loading")
+  const real = hasThumb(file) && state !== "none"
   return (
     <div className="relative mx-auto w-[62%] pt-3">
       <motion.div className="absolute inset-x-3 top-0 h-full rounded-[6px] bg-white/50 dark:bg-white/10" style={{ rotate: -4 }} />
       <div className="relative">
-        <DocPaper file={file} page={1} compact />
+        <div className={cn("transition-opacity duration-500", real && state === "ready" && "opacity-0")}>
+          <DocPaper file={file} page={1} compact />
+        </div>
+        {real && (
+          // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
+          <img
+            src={`${API_URL}/api/files/${file.id}/thumbnail`}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setState("ready")}
+            onError={() => setState("none")}
+            className={cn(
+              "absolute inset-0 size-full rounded-md bg-white object-cover object-top shadow-[0_10px_24px_-12px_rgba(11,21,48,0.45)] ring-1 ring-black/5 transition-[opacity,filter] duration-500",
+              state === "ready" ? "opacity-100 blur-0" : "opacity-0 blur-sm"
+            )}
+          />
+        )}
+        {real && state === "loading" && <span aria-hidden className="absolute inset-0 animate-pulse rounded-md bg-white/30 dark:bg-white/5" />}
       </div>
     </div>
   )

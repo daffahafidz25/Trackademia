@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
-import { Brain, Coffee, PictureInPicture2, Sparkles, Volume2, VolumeX } from "lucide-react"
+import { Brain, Coffee, Pencil, PictureInPicture2, Sparkles, Volume2, VolumeX } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isFocusPhase, type Mode, type TimerCfg, useFocusTimer } from "./timer"
 
@@ -207,4 +207,64 @@ export function PopupSettings() {
       {!t.pipSupported && <p className="text-[11px] leading-snug text-subtle">Pop-up di luar tab butuh Chrome atau Edge terbaru.</p>}
     </div>
   )
+}
+
+/** The big mm:ss. In Kustom mode (before starting) it is a button: click it and type the minutes right there. */
+export function ClockText({ className }: { className: string }) {
+  const t = useFocusTimer()
+  const [edit, setEdit] = useState<string | null>(null)
+  const editable = t.mode === "custom" && !t.active
+  const commit = () => {
+    const v = Math.round(Number(edit))
+    if (v > 0) t.setCfg({ custom: Math.min(180, v) })
+    setEdit(null)
+  }
+  if (edit !== null && editable)
+    return (
+      <span className={cn(className, "inline-flex items-baseline justify-center gap-1")}>
+        <input
+          autoFocus
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={180}
+          value={edit}
+          onChange={(e) => setEdit(e.target.value.slice(0, 3))}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit()
+            if (e.key === "Escape") setEdit(null)
+          }}
+          aria-label="Durasi kustom dalam menit"
+          className="num w-[3ch] border-b-2 border-brand bg-transparent text-center text-strong outline-none [appearance:textfield] dark:border-glow [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
+        <span className="text-[0.32em] font-semibold text-subtle">mnt</span>
+      </span>
+    )
+  if (!editable)
+    return (
+      <p className={className} role="timer" aria-live="off" aria-label={`Sisa waktu ${fmtClock(t.left)}`}>
+        {fmtClock(t.left)}
+      </p>
+    )
+  return (
+    <button
+      type="button"
+      onClick={() => setEdit(String(t.cfg.custom))}
+      title="Klik untuk ubah durasi"
+      aria-label={`Durasi kustom ${t.cfg.custom} menit. Klik untuk mengubah`}
+      className={cn(className, "group relative cursor-text rounded-lg px-1 transition-colors hover:bg-brand-soft/60 hover:text-brand dark:hover:text-glow")}
+    >
+      {fmtClock(t.left)}
+      <Pencil className="absolute -top-1 -right-3 size-3.5 text-brand opacity-60 transition-opacity group-hover:opacity-100 dark:text-glow" aria-hidden />
+    </button>
+  )
+}
+
+/** small hint under the clock in Kustom mode */
+export function CustomHint() {
+  const t = useFocusTimer()
+  if (t.mode !== "custom" || t.active) return null
+  return <span className="mt-1 block text-[10px] font-semibold text-brand dark:text-glow">Klik angka untuk ubah durasi</span>
 }

@@ -123,6 +123,50 @@ Token disimpan **terenkripsi** (kunci diturunkan dari `SECRET_KEY`; ganti `SECRE
 | POST | `/api/google/drive/sync` | buat folder + salin file yang belum ada |
 | POST | `/api/google/calendar/sync` | tarik perubahan dari Google lalu kirim semua jadwal |
 
+## Deploy ke server
+
+Front-end (Next.js) di **Vercel**, backend (folder ini) di host Python dengan **PostgreSQL** dan **persistent disk**.
+Contoh di bawah memakai **Render** — `render.yaml` di root repo sudah menyiapkan semuanya (Railway/Fly.io mirip).
+
+**Opsi gratis tanpa kartu: Vercel + Neon.** Backend bisa di-deploy sebagai project Vercel kedua (entrypoint di
+`pyproject.toml` root) dengan database **Neon**. Karena Vercel tidak punya disk permanen, isi file upload disimpan di
+database: `FILE_STORAGE=db` (otomatis bila `DATABASE_URL` bukan SQLite, tabel `file_blobs`) dan `MAX_UPLOAD_MB=4`
+(Vercel menolak kiriman > ~4,5 MB; front-end menolak file kebesaran sebelum dikirim). Sisanya sama dengan tabel di
+bawah (pakai mode proxy). Kuota Neon gratis terbatas (cek dashboard Neon), cukup untuk demo/tugas.
+
+**1. Database & backend (Render)**
+1. Render → **New → Blueprint** → pilih repo ini. Render membuat database `trackademia-db` dan web service
+   `trackademia-api` (root `backend`, Python dari `.python-version`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`,
+   health check `/api/health`, disk di `/var/data` untuk upload).
+2. Isi variabel bertanda *sync: false* di dashboard: `BACKEND_URL`, `FRONTEND_URL`, `CORS_ORIGINS`, `GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET` (daftar lengkap & penjelasan: `.env.production.example`). `DATABASE_URL` dan `SECRET_KEY`
+   diisi otomatis; URL `postgres://…` dari Render dipakai apa adanya (backend menambahkan driver psycopg sendiri).
+3. Tabel dibuat otomatis saat start (`create_all` + `ensure_columns`). Database produksi mulai kosong; akun dibuat saat
+   pertama login SSO UI.
+
+**2. Front-end (Vercel)** — Root Directory `Trackademia`. Pilih salah satu:
+
+| | Proxy lewat Vercel (disarankan tanpa domain sendiri) | Domain sendiri (`app.` + `api.`) |
+|---|---|---|
+| Env Vercel | `NEXT_PUBLIC_API_URL=/` (garis miring saja = domain sendiri), `API_PROXY_TARGET=<alamat backend>` | `NEXT_PUBLIC_API_URL=https://api.domainmu` |
+| `BACKEND_URL` (Render) | alamat Vercel, mis. `https://trackademia.vercel.app` | `https://api.domainmu` |
+| `FRONTEND_URL` / `CORS_ORIGINS` | alamat Vercel | `https://app.domainmu` |
+| `COOKIE_SAMESITE` | `lax` | `lax` |
+
+Kenapa: kalau browser memanggil `*.onrender.com` langsung dari `*.vercel.app`, cookie login jadi cookie *pihak ketiga*
+dan diblokir Safari/beberapa pengaturan Chrome. Dengan proxy, `/api/*` ada di domain Vercel sendiri (rewrite di
+`Trackademia/next.config.ts`). Setelah deploy, coba upload file besar (mis. 20 MB) — kalau proxy menolak ukuran itu,
+pakai opsi domain sendiri.
+
+**3. Layanan luar**
+- **Google Cloud Console** → OAuth client: tambahkan redirect URI `<BACKEND_URL>/api/google/callback` dan origin
+  `FRONTEND_URL`. Selama status *Testing*, hanya *test users* yang bisa menghubungkan Drive/Calendar.
+- **SSO UI**: login kembali ke `<BACKEND_URL>/api/auth/callback` — pastikan alamat ini diterima SSO UI.
+
+**4. Cek setelah deploy** — `<BACKEND_URL>/api/health` → `{"status":"ok"}`, `/docs` terbuka, lalu dari situs Vercel:
+login SSO, tambah jadwal & tugas, upload file, hubungkan Google, ekspor `.ics`/CSV, dan pastikan file masih ada setelah
+service di-restart (artinya disk persisten terpasang benar).
+
 ## Catatan untuk tim
 
 - **Auth (Dewa):** belum ada SSO UI — semua request dianggap akun demo. Ganti `get_current_user` di `app/deps.py`
@@ -131,9 +175,7 @@ Token disimpan **terenkripsi** (kunci diturunkan dari `SECRET_KEY`; ganti `SECRE
 - **Tugas (Radit):** saat lampiran tugas ditambahkan, panggil `POST /api/files/attach` supaya file masuk My File.
 - **Google Drive/Calendar:** lihat bagian "Hubungkan Google Drive & Calendar". File tetap disimpan di `uploads/`;
   Drive adalah salinan. Sinkron Calendar ada di `app/google/calendar.py` (bagian Dewa di WBS — silakan dikembangkan).
-- **Deploy:** front-end tetap di Vercel (Root Directory `Trackademia`). Backend perlu host Python terpisah
-  (mis. Railway/Render/Fly) + PostgreSQL dan penyimpanan file persisten; set `CORS_ORIGINS` ke domain Vercel dan
-  `NEXT_PUBLIC_API_URL` di Vercel ke URL backend.
+- **Deploy:** lihat bagian "Deploy ke server" di atas (`render.yaml`, `.env.production.example`).
 
 ## Tambahan fitur produktivitas
 

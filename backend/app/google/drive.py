@@ -3,11 +3,11 @@
 import json
 import mimetypes
 from datetime import UTC, datetime
-from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import storage
 from ..models import Course, DriveFolder, FileItem, GoogleAccount
 from .client import GoogleClient, GoogleError
 
@@ -55,7 +55,8 @@ def folder_url(folder_id: str) -> str:
 
 def upload(g: GoogleClient, db: Session, item: FileItem) -> None:
     """Copy one stored file to its matkul folder. Demo rows without bytes are skipped."""
-    if not item.storage_path or not Path(item.storage_path).exists():
+    data = storage.read(db, item)
+    if data is None:
         return
     try:
         parent = course_folder(g, db, item.course, item.semester)
@@ -65,7 +66,7 @@ def upload(g: GoogleClient, db: Session, item: FileItem) -> None:
         body = (
             f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{json.dumps(meta)}\r\n"
             f"--{boundary}\r\nContent-Type: {mime}\r\n\r\n"
-        ).encode() + Path(item.storage_path).read_bytes() + f"\r\n--{boundary}--".encode()
+        ).encode() + data + f"\r\n--{boundary}--".encode()
         res = g.request(
             "POST",
             UPLOAD_URL,

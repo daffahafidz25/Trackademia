@@ -3,6 +3,8 @@
 import mimetypes
 import re
 import uuid
+from urllib.parse import quote
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
@@ -16,7 +18,8 @@ from ..deps import DB, CurrentUser, course_by_key
 from ..google import client_for
 from ..google import drive as gdrive
 from ..models import Course, DocType, FileItem, User, aware
-from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource
+from .. import storage, thumbnails
+from ..schemas import FileAttachIn, FileOut, FilePatch, FileSource, Model
 
 router = APIRouter(prefix="/api/files", tags=["my file"])
 
@@ -61,8 +64,8 @@ def _safe(part: str) -> str:
 
 
 def _count_pdf_pages(data: bytes) -> int:
-    # good-enough estimate without a PDF library: count page objects
-    return max(1, len(re.findall(rb"/Type\s*/Page(?!s)", data)))
+    # exact count from pdfium; a damaged PDF falls back to counting page objects
+    return thumbnails.pdf_page_count(data) or max(1, len(re.findall(rb"/Type\s*/Page(?!s)", data)))
 
 
 def _require_doc_type(db: DB, user: User, name: str) -> None:
@@ -82,10 +85,9 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
     connected. Shared by My File uploads and task attachments (WBS: lampiran tugas otomatis masuk My File)."""
     semester = semester_label(user.angkatan)
     folder = settings.upload_dir / str(user.id) / _safe(semester) / _safe(course.name)
-    folder.mkdir(parents=True, exist_ok=True)
     limit = settings.max_upload_mb * 1024 * 1024
     created: list[FileItem] = []
-    written: list[Path] = []
+    written: list[str] = []
     try:
         for up in files:
             ext = _ext_of(up.filename or "")
@@ -93,9 +95,6 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
             if len(data) > limit:
                 raise HTTPException(413, f"“{up.filename}” lebih dari {settings.max_upload_mb} MB.")
             fid = str(uuid.uuid4())
-            path = folder / f"{fid}_{_safe(up.filename or 'file')}"
-            path.write_bytes(data)
-            written.append(path)
             item = FileItem(
                 id=fid,
                 user_id=user.id,
@@ -109,16 +108,17 @@ async def store_uploads(db: DB, user: User, course: Course, doc_type: str, files
                 source_kind="tugas" if task_id else "upload",
                 source_task=task_title,
                 task_id=task_id,
-                storage_path=str(path),
                 mime=up.content_type or mimetypes.guess_type(up.filename or "")[0],
             )
             db.add(item)
+            db.flush()  # the row must exist before its bytes (file_blobs references files.id)
+            item.storage_path = storage.save(db, item, data, folder / f"{fid}_{_safe(up.filename or 'file')}")
+            written.append(item.storage_path)
             created.append(item)
         db.commit()
     except Exception:
         db.rollback()
-        for p in written:
-            p.unlink(missing_ok=True)
+        storage.discard_disk(written)
         raise
     for item in created:
         db.refresh(item)
@@ -134,10 +134,60 @@ def remove_file(db: DB, user: User, f: FileItem) -> None:
     with client_for(db, user, settings.google_drive_scope) as g:
         if g is not None:
             gdrive.trash(g, f)
-    if f.storage_path:
-        Path(f.storage_path).unlink(missing_ok=True)
+    storage.remove(db, f)
     db.delete(f)
     db.commit()
+
+
+class CourseCount(Model):
+    key: str
+    count: int
+
+
+class FileStats(Model):
+    """Numbers on the My File stat cards."""
+
+    total: int
+    #: files per course (for the distribution bar), in catalogue order
+    per_course: list[CourseCount]
+    #: total size of everything stored by Trackademia
+    size_kb: int
+    #: files that came in as task attachments
+    from_task: int
+    #: added this week (Senin–Minggu, WIB) and per weekday
+    added_week: int
+    added_per_day: list[int]
+
+
+WIB = timezone(timedelta(hours=7))
+
+
+def file_stats(files: list[FileItem], courses: list[Course], now: datetime) -> FileStats:
+    local = now.astimezone(WIB)
+    monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    per_day = [0] * 7
+    for f in files:
+        created = aware(f.created_at).astimezone(WIB)
+        if monday <= created < monday + timedelta(days=7):
+            per_day[created.weekday()] += 1
+    counts = {c.key: 0 for c in courses}
+    for f in files:
+        counts[f.course.key] = counts.get(f.course.key, 0) + 1
+    return FileStats(
+        total=len(files),
+        per_course=[CourseCount(key=k, count=n) for k, n in counts.items() if n],
+        size_kb=sum(f.size_kb for f in files),
+        from_task=sum(1 for f in files if f.source_kind == "tugas"),
+        added_week=sum(per_day),
+        added_per_day=per_day,
+    )
+
+
+@router.get("/stats", response_model=FileStats, name="Statistik My File")
+def stats(db: DB, user: CurrentUser):
+    files = list(db.scalars(select(FileItem).where(FileItem.user_id == user.id)).unique())
+    courses = list(db.scalars(select(Course).where(Course.user_id == user.id).order_by(Course.position, Course.id)))
+    return file_stats(files, courses, datetime.now(UTC))
 
 
 @router.get("", response_model=list[FileOut])
@@ -227,11 +277,30 @@ def delete_file(file_id: str, db: DB, user: CurrentUser):
 @router.get("/{file_id}/content")
 def download_file(file_id: str, db: DB, user: CurrentUser, inline: bool = False):
     f = _get(db, user, file_id)
-    if not f.storage_path or not Path(f.storage_path).exists():
+    if not storage.has_bytes(db, f):
         raise HTTPException(404, "File ini contoh (demo) — belum ada isi yang bisa diunduh.")
-    return FileResponse(
-        f.storage_path,
-        media_type=f.mime or "application/octet-stream",
-        filename=f"{f.name}.{f.ext}",
-        content_disposition_type="inline" if inline else "attachment",
-    )
+    media_type = f.mime or "application/octet-stream"
+    disposition = "inline" if inline else "attachment"
+    if not f.storage_path.startswith(storage.DB_PREFIX):
+        return FileResponse(f.storage_path, media_type=media_type, filename=f"{f.name}.{f.ext}", content_disposition_type=disposition)
+    # stored in the database: same headers as FileResponse (RFC 6266 filename*, so names with é / spaces survive)
+    name = f"{f.name}.{f.ext}"
+    quoted = quote(name)
+    cd = f'{disposition}; filename="{name}"' if quoted == name else f"{disposition}; filename*=utf-8''{quoted}"
+    return Response(storage.read(db, f), media_type=media_type, headers={"Content-Disposition": cd})
+
+
+@router.get("/{file_id}/thumbnail", name="Thumbnail halaman pertama")
+def thumbnail(file_id: str, db: DB, user: CurrentUser):
+    """Small WebP of the first page for the grid view. 404 = no real preview, the UI keeps its illustration."""
+    f = _get(db, user, file_id)
+    data = storage.read(db, f) if storage.has_bytes(db, f) else None
+    thumb = thumbnails.render(f.ext, data) if data is not None else None
+    if thumb is None and f.drive_file_id:
+        with client_for(db, user, settings.google_drive_scope) as g:
+            if g is not None:
+                thumb = thumbnails.from_drive(g, f.drive_file_id)
+    if thumb is None:
+        raise HTTPException(404, "Belum ada thumbnail untuk file ini.")
+    # a file's bytes never change after upload, so the browser may keep the thumbnail
+    return Response(thumb, media_type="image/webp", headers={"Cache-Control": "private, max-age=604800"})

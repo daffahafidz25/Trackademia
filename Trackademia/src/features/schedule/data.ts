@@ -171,46 +171,7 @@ export function fmtWeekRange(monday: Date, days: number) {
     : `${fmtDate(monday)} – ${fmtDate(end)} ${end.getFullYear()}`
 }
 
-/* ───────────────────────────── iCalendar export ───────────────────────────── */
-const icsStamp = (d: Date, min: number) =>
-  `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(Math.floor(min / 60))}${pad(min % 60)}00`
-const icsEscape = (s: string) => s.replace(/[\\,;]/g, (c) => "\\" + c).replace(/\n/g, "\\n")
-
-/** Weekly recurring events until the end of the semester (RFC 5545). */
-export function buildICS(sessions: Session[], now: Date, courseOf: (key: string) => Pick<Course, "code" | "name" | "klass" | "lecturer">) {
-  const semStart = new Date(SEMESTER_START.y, SEMESTER_START.m, SEMESTER_START.d)
-  const until = addDays(semStart, SEMESTER_WEEKS * 7 - 1)
-  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")
-  // UNTIL must be UTC when DTSTART carries a TZID: 23:59 WIB = 16:59Z
-  const untilUtc = `${until.getFullYear()}${pad(until.getMonth() + 1)}${pad(until.getDate())}T165900Z`
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Trackademia//Jadwal Kuliah//ID",
-    "CALSCALE:GREGORIAN",
-    "X-WR-CALNAME:Jadwal Kuliah — Trackademia",
-    "X-WR-TIMEZONE:Asia/Jakarta",
-  ]
-  for (const s of sessions) {
-    const c = courseOf(s.subject)
-    const first = addDays(semStart, s.day)
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:${s.id}-${c.code || s.subject}@trackademia`,
-      `DTSTAMP:${stamp}`,
-      `DTSTART;TZID=Asia/Jakarta:${icsStamp(first, s.start)}`,
-      `DTEND;TZID=Asia/Jakarta:${icsStamp(first, s.end)}`,
-      `RRULE:FREQ=WEEKLY;UNTIL=${untilUtc}`,
-      `SUMMARY:${icsEscape(`${c.name} (${s.type})`)}`,
-      `LOCATION:${icsEscape(s.room)}`,
-      `DESCRIPTION:${icsEscape([c.code, c.klass, c.lecturer].filter(Boolean).join(" · ") + (s.note ? "\n" + s.note : ""))}`
-    )
-    if (s.reminder) lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsEscape(c.name)}`, `TRIGGER:-PT${s.reminder}M`, "END:VALARM")
-    lines.push("END:VEVENT")
-  }
-  lines.push("END:VCALENDAR")
-  return lines.join("\r\n")
-}
+/* iCalendar export lives in the backend: GET /api/sessions/export.ics (app/routers/schedule.py). */
 
 /* ───────────────────────────── Live status ───────────────────────────── */
 /** Day (0 = Senin … 6 = Minggu) and minute of the day. */

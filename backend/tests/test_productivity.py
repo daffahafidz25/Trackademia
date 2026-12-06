@@ -21,6 +21,15 @@ def test_record_focus_idempotent_and_task_history(client):
     assert client.post("/api/focus/sessions", json={**payload, "durationSeconds": -1}).status_code == 422
 
 
+def test_clear_focus_history(client):
+    payload = {"sessionKey": str(uuid4()), "durationSeconds": 1500, "endedAt": datetime.now(UTC).isoformat()}
+    assert client.post("/api/focus/sessions", json=payload).status_code == 201
+    assert client.delete("/api/focus/sessions").status_code == 204
+    assert client.get("/api/focus/sessions").json() == []
+    # idempotent on an empty history
+    assert client.delete("/api/focus/sessions").status_code == 204
+
+
 @pytest.fixture
 def december(monkeypatch):
     monkeypatch.setattr(productivity, "wrapped_now", lambda: datetime(2026, 12, 5, tzinfo=UTC))

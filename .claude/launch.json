@@ -1,8 +1,0 @@
-{
-  "version": "0.0.1",
-  "configurations": [
-    { "name": "trackademia-dev", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "Trackademia", "run", "dev"], "port": 3000 },
-    { "name": "trackademia-running", "url": "http://localhost:3000", "port": 3000 },
-    { "name": "trackademia-api", "runtimeExecutable": "backend/.venv/Scripts/python.exe", "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--reload", "--app-dir", "backend", "--reload-dir", "backend/app", "--port", "8000"], "port": 8000, "autoPort": false }
-  ]
-}

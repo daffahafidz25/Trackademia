@@ -1,27 +1,12 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { WrappedPreview } from "./wrapped-preview"
+import { useRef, useState } from "react"
 import { AnimatePresence, motion, useScroll, useTransform } from "motion/react"
-import {
-  ArrowRight,
-  ArrowUpRight,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  FolderOpen,
-  KeyRound,
-  ListTodo,
-  Plus,
-  ShieldCheck,
-  Sparkles,
-  Timer,
-  Bell,
-  Target,
-} from "lucide-react"
+import { ArrowRight, ArrowUpRight, CalendarDays, FolderOpen, KeyRound, LayoutGrid, ListTodo, PlayCircle, Plus, ShieldCheck, Sparkles, Timer, Bell, Target } from "lucide-react"
 import { ssoLoginUrl } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { CTAButton, EASE, Eyebrow, Logo, Reveal, SectionHeading, SplitReveal, fadeUp, staggerParent } from "@/components/shared/primitives"
+import { CTAButton, EASE, Logo, Reveal, SectionHeading, SplitReveal, fadeUp, staggerParent } from "@/components/shared/primitives"
 
 /* ───────────────────────────── Marquee ───────────────────────────── */
 const MARQUEE = [
@@ -90,13 +75,7 @@ export function HowItWorks() {
             <motion.div style={{ width: line }} className="h-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)] shadow-[0_0_14px_var(--brand-glow)]" />
           </div>
 
-          <motion.ol
-            variants={staggerParent(0.18)}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, margin: "0px 0px -15% 0px" }}
-            className="grid gap-10 md:grid-cols-3 md:gap-6"
-          >
+          <motion.ol variants={staggerParent(0.18)} initial="hidden" whileInView="show" viewport={{ once: true, margin: "0px 0px -15% 0px" }} className="grid gap-10 md:grid-cols-3 md:gap-6">
             {STEPS.map((s) => {
               const Icon = s.icon
               return (
@@ -121,146 +100,53 @@ export function HowItWorks() {
   )
 }
 
-/* ───────────────────────────── Wrapped showcase (story viewer) ───────────────────────────── */
-const STORIES = [
-  { k: "Semester ini kamu menuntaskan", big: "128", unit: "tugas", sub: "34 lebih banyak dari semester lalu." },
-  { k: "Matkul paling menyita waktu", big: "Basis Data", unit: "", sub: "31 tugas · 42 jam fokus · 18 file." },
-  { k: "Ketepatan waktu", big: "94%", unit: "on-time", sub: "Rata-rata selesai 19 jam sebelum deadline." },
-  { k: "Hari paling produktif", big: "Kamis", unit: "21.00", sub: "Jam favoritmu buat deep work." },
-  { k: "Persona kamu", big: "The Night Owl Strategist", unit: "", sub: "Tenang, terencana, dan selalu tepat waktu.", persona: true },
-]
-const STORY_MS = 3800
-
+/* ───────────────────────────── Wrapped showcase ─────────────────────────────
+   Mirrors the real Semester Wrapped player (features/wrapped): record-room palette, album cover, 8 chapters. */
 export function WrappedShowcase() {
-  const [i, setI] = useState(0)
-  const [paused, setPaused] = useState(false)
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [inView, setInView] = useState(false)
-
-  useEffect(() => {
-    const el = boxRef.current
-    if (!el) return
-    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.4 })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (paused || !inView) return
-    const id = setTimeout(() => setI((v) => (v + 1) % STORIES.length), STORY_MS)
-    return () => clearTimeout(id)
-  }, [i, paused, inView])
-
-  const s = STORIES[i]
-  const go = (d: number) => setI((v) => (v + d + STORIES.length) % STORIES.length)
-
   return (
     <section id="wrapped" className="relative py-28 sm:py-36">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="noise relative isolate overflow-hidden rounded-3xl border border-line bg-[linear-gradient(160deg,#060C22_0%,#0B1A48_55%,#0E2A78_100%)] px-6 py-16 sm:px-12 lg:px-16">
-          <div aria-hidden className="absolute -top-40 -left-40 -z-10 size-[36rem] animate-aurora rounded-full opacity-60 blur-3xl" style={{ background: "radial-gradient(closest-side,#1D4ED8,transparent)" }} />
-          <div aria-hidden className="absolute -right-32 -bottom-48 -z-10 size-[32rem] animate-aurora rounded-full opacity-50 blur-3xl [animation-delay:-6s]" style={{ background: "radial-gradient(closest-side,#38BDF8,transparent)" }} />
+        <div className="relative isolate overflow-hidden rounded-3xl border border-white/10 bg-[#141017] px-4 py-14 sm:px-10 sm:py-16 lg:px-14">
+          <div aria-hidden className="absolute -right-40 -bottom-56 -z-10 size-[40rem] rounded-full opacity-70 blur-3xl" style={{ background: "radial-gradient(closest-side,#593c73,transparent)" }} />
+          <div aria-hidden className="absolute -top-48 -left-40 -z-10 size-[32rem] rounded-full opacity-40 blur-3xl" style={{ background: "radial-gradient(closest-side,#30493b,transparent)" }} />
+          <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.07]" style={{ backgroundImage: "url('/wrapped/grain.webp')", backgroundSize: 110 }} />
 
-          <div className="grid items-center gap-14 lg:grid-cols-[1.1fr_1fr]">
-            <div className="text-white">
+          <div className="grid items-end gap-8 text-[#fbf8f1] lg:grid-cols-[1.2fr_1fr]">
+            <div>
               <Reveal>
-                <Eyebrow className="border-white/15! bg-white/10! text-sky-200!">Semester Wrapped</Eyebrow>
-              </Reveal>
-              <h2 className="mt-6 text-[clamp(2rem,4.6vw,3.6rem)] leading-[1.04] font-bold tracking-[-0.035em]">
-                <SplitReveal text="Akhir semester, lihat" accent="kilas balikmu." />
-              </h2>
-              <Reveal delay={0.15}>
-                <p className="mt-5 max-w-lg text-base leading-relaxed text-sky-100/80 sm:text-lg">
-                  Trackademia merangkum satu semester penuh jadi rangkaian slide interaktif — dari total tugas sampai persona unikmu.
-                  Simpan sebagai PNG dan bagikan ke teman.
+                <p className="flex items-center gap-2.5 font-mono text-[11px] font-semibold tracking-[0.14em] text-[#d5f978] uppercase">
+                  <i className="inline-block h-0.5 w-6 bg-current" /> Semester Wrapped
                 </p>
               </Reveal>
-              <Reveal delay={0.25} className="mt-8 grid max-w-md grid-cols-3 gap-3">
-                {[
-                  { v: "6+", l: "statistik" },
-                  { v: "1", l: "persona unik" },
-                  { v: "PNG", l: "siap share" },
-                ].map((k) => (
-                  <div key={k.l} className="rounded-lg border border-white/10 bg-white/5 p-4">
-                    <p className="num text-2xl font-bold">{k.v}</p>
-                    <p className="text-xs text-sky-100/70">{k.l}</p>
-                  </div>
-                ))}
+              <Reveal delay={0.08}>
+                <h2 className="mt-5 text-[clamp(2.3rem,5.4vw,4.4rem)] leading-[0.98] font-extrabold tracking-[-0.055em]">
+                  Satu semester, <em className="font-serif text-[1.15em] font-normal tracking-[-0.04em] text-[#c5abff]">diputar ulang.</em>
+                </h2>
+              </Reveal>
+              <Reveal delay={0.15}>
+                <p className="mt-5 max-w-xl text-base leading-relaxed text-[#e1dbe4] sm:text-lg">
+                  Tiap akhir semester, Trackademia merangkum perjalananmu jadi <b className="text-[#fbf8f1]">8 bagian cerita</b> — tugas yang kamu tuntaskan, matkul tersibuk, ketepatan deadline, ritme
+                  harian, waktu fokus, sampai arsip My File. Ditutup kartu persona yang bisa kamu unduh sebagai PNG.
+                </p>
               </Reveal>
             </div>
-
-            {/* story viewer */}
-            <Reveal delay={0.2} className="flex justify-center">
-              <div
-                ref={boxRef}
-                onMouseEnter={() => setPaused(true)}
-                onMouseLeave={() => setPaused(false)}
-                className="relative aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] bg-[linear-gradient(165deg,#0B1B4D_0%,#1D4ED8_60%,#38BDF8_130%)] p-5 text-white shadow-[0_40px_90px_-30px_rgba(56,189,248,0.6)] ring-1 ring-white/15"
-              >
-                <div className="flex gap-1">
-                  {STORIES.map((_, k) => (
-                    <button key={k} onClick={() => setI(k)} aria-label={`Slide ${k + 1}`} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/25">
-                      <motion.span
-                        key={k === i ? `${i}-${paused}-${inView}` : k}
-                        className="block h-full bg-white"
-                        initial={{ width: k < i ? "100%" : "0%" }}
-                        animate={{ width: k < i ? "100%" : k === i && !paused && inView ? "100%" : k === i ? "0%" : "0%" }}
-                        transition={{ duration: k === i ? STORY_MS / 1000 : 0, ease: "linear" }}
-                      />
-                    </button>
-                  ))}
+            <Reveal delay={0.2} className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
+              {[
+                ["Ganjil", "1 Des – 31 Jan"],
+                ["Genap", "1 Jun – 31 Jul"],
+                ["Kartu PNG", "siap dibagikan"],
+              ].map(([a, b]) => (
+                <div key={a} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                  <span className="text-sm font-bold">{a}</span>
+                  <span className="font-mono text-[11px] text-[#c2b9c8]">{b}</span>
                 </div>
-                <div className="mt-4 flex items-center gap-2 text-xs">
-                  <span className="grid size-7 place-items-center rounded-full bg-white/15">
-                    <Sparkles className="size-3.5" />
-                  </span>
-                  <span className="font-semibold">Wrapped · Gasal 2026</span>
-                </div>
-
-                <div aria-hidden className="absolute -right-16 bottom-24 size-56 animate-spin-slow rounded-full border-[24px] border-white/[0.07]" />
-                <div aria-hidden className="absolute -bottom-10 -left-10 size-40 rounded-full bg-sky-300/20 blur-2xl" />
-
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, y: 30, filter: "blur(10px)" }}
-                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                    exit={{ opacity: 0, y: -20, filter: "blur(8px)" }}
-                    transition={{ duration: 0.6, ease: EASE }}
-                    className="absolute inset-x-5 top-[30%]"
-                  >
-                    <p className="text-sm text-sky-100/85">{s.k}</p>
-                    {s.persona ? (
-                      <p className="mt-3 font-serif text-[2.6rem] leading-[1] italic">{s.big}</p>
-                    ) : (
-                      <p className={cn("mt-2 leading-none font-bold tracking-tight", s.big.length > 5 ? "text-5xl" : "num text-7xl")}>{s.big}</p>
-                    )}
-                    {s.unit && <p className="mt-2 font-serif text-2xl italic text-sky-100">{s.unit}</p>}
-                    <p className="mt-4 max-w-[15rem] text-sm text-sky-100/80">{s.sub}</p>
-                  </motion.div>
-                </AnimatePresence>
-
-                <button onClick={() => go(-1)} aria-label="Slide sebelumnya" className="absolute inset-y-16 left-0 w-1/3" />
-                <button onClick={() => go(1)} aria-label="Slide berikutnya" className="absolute inset-y-16 right-0 w-1/3" />
-
-                <div className="absolute inset-x-5 bottom-5 flex items-center gap-2">
-                  <motion.button whileTap={{ scale: 0.9 }} onClick={() => go(-1)} aria-label="Sebelumnya" className="grid size-10 place-items-center rounded-pill bg-white/15 backdrop-blur-md">
-                    <ChevronLeft className="size-4" />
-                  </motion.button>
-                  <motion.button
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.95 }}
-                    className="flex h-10 flex-1 items-center justify-center gap-2 rounded-pill bg-white text-sm font-bold text-[#0B1B4D]"
-                  >
-                    <Download className="size-4" /> Bagikan / Unduh
-                  </motion.button>
-                  <motion.button whileTap={{ scale: 0.9 }} onClick={() => go(1)} aria-label="Berikutnya" className="grid size-10 place-items-center rounded-pill bg-white/15 backdrop-blur-md">
-                    <ChevronRight className="size-4" />
-                  </motion.button>
-                </div>
-              </div>
+              ))}
             </Reveal>
           </div>
+
+          <Reveal delay={0.1} y={40} className="mt-10">
+            <WrappedPreview className="shadow-[0_40px_90px_-30px_rgba(89,60,115,0.9)]" />
+          </Reveal>
         </div>
       </div>
     </section>
@@ -381,9 +267,7 @@ export function FinalCTA() {
             <SplitReveal text="Semester depan, mulai lebih" accent="chill." />
           </h2>
           <Reveal delay={0.15}>
-            <p className="mx-auto mt-6 max-w-xl text-base text-body sm:text-lg">
-              Gabung sekarang, hubungkan Google Calendar dalam 30 detik, dan biarkan Trackademia mengurus sisanya.
-            </p>
+            <p className="mx-auto mt-6 max-w-xl text-base text-body sm:text-lg">Gabung sekarang, hubungkan Google Calendar dalam 30 detik, dan biarkan Trackademia mengurus sisanya.</p>
           </Reveal>
           <Reveal delay={0.25} className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <CTAButton size="lg" magnetic href={ssoLoginUrl()}>
@@ -401,43 +285,63 @@ export function FinalCTA() {
 }
 
 /* ───────────────────────────── Footer ───────────────────────────── */
-const FOOT = [
-  { h: "Produk", l: ["Task Tracker", "Google Calendar", "Focus Timer", "My File", "Semester Wrapped"] },
-  { h: "Sumber", l: ["Panduan", "FAQ", "Kebijakan Privasi", "Syarat Layanan"] },
-  { h: "Tim", l: ["Fada", "Dewa", "Radit"] },
+const PRODUCT_LINKS: [string, string, typeof PlayCircle][] = [
+  ["Lihat demo", "#demo", PlayCircle],
+  ["Lihat fitur", "#fitur", LayoutGrid],
+  ["Semester Wrapped", "#wrapped", Sparkles],
 ]
+const TEAM = ["Daffa Hafidz Ibni", "I Dewa Ananta Widya Wardhana", "Muhamad Raditya Pratama"]
+
 export function Footer() {
   return (
     <footer className="relative overflow-hidden border-t border-line pt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        <motion.div
-          variants={staggerParent(0.08)}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true }}
-          className="grid gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]"
-        >
+        <motion.div variants={staggerParent(0.08)} initial="hidden" whileInView="show" viewport={{ once: true }} className="grid gap-12 md:grid-cols-[1.5fr_1fr_1.2fr]">
           <motion.div variants={fadeUp}>
             <Logo />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-body">Track semua urusan kuliah, lalu chill. Dibuat untuk mahasiswa, oleh mahasiswa.</p>
+            <CTAButton href={ssoLoginUrl()} className="mt-6">
+              <ShieldCheck className="size-4" /> Masuk dengan SSO UI
+              <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
+            </CTAButton>
+            <p className="mt-2.5 text-xs text-subtle">Pakai akun SSO UI — tanpa password baru.</p>
           </motion.div>
-          {FOOT.map((c) => (
-            <motion.div key={c.h} variants={fadeUp}>
-              <p className="text-xs font-bold tracking-wider text-subtle uppercase">{c.h}</p>
-              <ul className="mt-4 space-y-2.5">
-                {c.l.map((l) => (
-                  <li key={l}>
-                    <a href="#top" className="group inline-flex items-center gap-1 text-sm text-body transition-colors hover:text-strong">
-                      <span className="relative">
-                        {l}
-                        <span className="absolute -bottom-0.5 left-0 h-px w-full origin-right scale-x-0 bg-brand transition-transform duration-300 group-hover:origin-left group-hover:scale-x-100 dark:bg-glow" />
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          ))}
+
+          <motion.div variants={fadeUp}>
+            <p className="text-xs font-bold tracking-wider text-subtle uppercase">Produk</p>
+            <ul className="mt-4 space-y-2.5">
+              {PRODUCT_LINKS.map(([label, href, Icon]) => (
+                <li key={href}>
+                  <a href={href} className="group inline-flex items-center gap-2 text-sm text-body transition-colors hover:text-strong">
+                    <Icon className="size-4 text-brand transition-transform duration-300 group-hover:scale-110 dark:text-glow" />
+                    <span className="relative">
+                      {label}
+                      <span className="absolute -bottom-0.5 left-0 h-px w-full origin-right scale-x-0 bg-brand transition-transform duration-300 group-hover:origin-left group-hover:scale-x-100 dark:bg-glow" />
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+
+          <motion.div variants={fadeUp}>
+            <p className="text-xs font-bold tracking-wider text-subtle uppercase">Tim</p>
+            <ul className="mt-4 space-y-2.5">
+              {TEAM.map((name) => (
+                <li key={name} className="flex items-center gap-2.5 text-sm text-body">
+                  <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-pill bg-brand-soft text-[10px] font-bold text-brand dark:text-glow">
+                    {name
+                      .split(" ")
+                      .filter((w) => w.length > 1)
+                      .slice(0, 2)
+                      .map((w) => w[0])
+                      .join("")}
+                  </span>
+                  {name}
+                </li>
+              ))}
+            </ul>
+          </motion.div>
         </motion.div>
 
         <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-line py-6 text-xs text-subtle sm:flex-row">
