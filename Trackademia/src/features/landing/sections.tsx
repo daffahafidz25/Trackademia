@@ -346,6 +346,10 @@ export function Footer() {
 
         <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-line py-6 text-xs text-subtle sm:flex-row">
           <p>© 2026 Trackademia · Proyek DDP</p>
+          <nav aria-label="Informasi layanan" className="flex flex-wrap justify-center gap-x-5 gap-y-2">
+            <a className="underline underline-offset-4 hover:text-strong" href="/privacy-policy.html">Kebijakan Privasi</a>
+            <a className="underline underline-offset-4 hover:text-strong" href="/terms-of-service.html">Ketentuan Layanan</a>
+          </nav>
           <p className="inline-flex items-center gap-1.5">
             Track it. <span className="font-serif text-sm italic">Then chill.</span>
           </p>
