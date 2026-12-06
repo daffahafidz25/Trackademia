@@ -2,23 +2,28 @@
 
 import Link from "next/link"
 import { motion } from "motion/react"
-import { AlertTriangle, ChevronRight, FolderOpen, UserRound } from "lucide-react"
+import { AlertTriangle, CalendarHeart, ChevronRight, FolderOpen, UserRound } from "lucide-react"
 import { EASE, SpotlightCard, fadeUp, staggerParent } from "@/components/shared/primitives"
 import { INITIAL_FILES } from "@/features/my-file/data"
 import { cn } from "@/lib/utils"
 import { TypeChip } from "./day-agenda"
 import { courseLine, useSchedCatalog } from "./catalog"
-import { DAYS, SEMESTER_WEEKS, fmtDuration, fmtRange, type Session } from "./data"
+import { DAYS, fmtDuration, fmtRange, type Session } from "./data"
 
 /** One card per mata kuliah: identity, weekly sessions, meeting progress, link to its files. */
-export function CourseList({ sessions, conflicts, week, onSelect }: { sessions: Session[]; conflicts: Set<string>; week: number; onSelect: (s: Session) => void }) {
+export function CourseList({ sessions, conflicts, week, weeks, onSelect }: { sessions: Session[]; conflicts: Set<string>; week: number; weeks: number; onSelect: (s: Session) => void }) {
+  const SEMESTER_WEEKS = weeks
   const { courses } = useSchedCatalog()
   const subjects = courses.filter((c) => sessions.some((s) => s.subject === c.key))
   const progress = Math.min(Math.max(week, 0), SEMESTER_WEEKS)
 
-  if (!subjects.length) return <p className="surface rounded-xl p-10 text-center text-sm text-body">Tidak ada mata kuliah yang cocok dengan filter.</p>
+  const events = sessions.filter((s) => !s.subject).sort((a, b) => a.day - b.day || a.start - b.start)
+
+  if (!subjects.length && !events.length) return <p className="surface rounded-xl p-10 text-center text-sm text-body">Tidak ada mata kuliah yang cocok dengan filter.</p>
 
   return (
+    <div className="space-y-8">
+    {subjects.length > 0 && (
     <motion.div variants={staggerParent(0.06)} initial="hidden" animate="show" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {subjects.map((c) => {
         const k = c.key
@@ -85,5 +90,52 @@ export function CourseList({ sessions, conflicts, week, onSelect }: { sessions: 
         )
       })}
     </motion.div>
+    )}
+    {events.length > 0 && <EventList events={events} conflicts={conflicts} onSelect={onSelect} />}
+    </div>
+  )
+}
+
+/** Kegiatan (bukan jadwal kuliah): one compact list under the matkul cards. */
+function EventList({ events, conflicts, onSelect }: { events: Session[]; conflicts: Set<string>; onSelect: (s: Session) => void }) {
+  const { ofSession } = useSchedCatalog()
+  const weekly = events.reduce((a, s) => a + (s.end - s.start), 0)
+  return (
+    <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.15 }} aria-label="Kegiatan lain">
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-bold text-strong">
+            <CalendarHeart className="size-4 text-mk-amber" /> Kegiatan lain
+          </h3>
+          <p className="text-xs text-subtle">Bukan jadwal kuliah — tidak dihitung ke SKS.</p>
+        </div>
+        <span className="num shrink-0 text-[11px] text-subtle">
+          {events.length} kegiatan · {fmtDuration(weekly)}/minggu
+        </span>
+      </div>
+      <motion.ul variants={staggerParent(0.05)} initial="hidden" animate="show" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {events.map((s) => {
+          const c = ofSession(s)
+          return (
+            <motion.li key={s.id} variants={fadeUp} layout>
+              <button onClick={() => onSelect(s)} className="surface group relative flex w-full items-center gap-3 overflow-hidden rounded-lg border border-line p-3 text-left transition-colors hover:border-brand/30">
+                <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c.color }} />
+                <span className="grid size-9 shrink-0 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${c.color} 14%, transparent)`, color: c.color }}>
+                  <CalendarHeart className="size-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-strong">{c.name}</span>
+                  <span className="num block truncate text-[11px] text-subtle">
+                    {DAYS[s.day]} · {fmtRange(s)} · {s.room}
+                  </span>
+                </span>
+                {conflicts.has(s.id) && <AlertTriangle className="size-3.5 shrink-0 text-mk-rose" aria-label="Bentrok" />}
+                <ChevronRight className="size-3.5 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </motion.li>
+          )
+        })}
+      </motion.ul>
+    </motion.section>
   )
 }

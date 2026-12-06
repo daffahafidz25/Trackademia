@@ -25,14 +25,14 @@ def test_schedule_stats_numbers():
     assert [(c.key, c.sks) for c in st.courses] == [("basdat", 4), ("kalkulus", 3), ("fisika", 0)]
     assert st.sks == 7
     assert (st.count, st.kuliah, st.other) == (4, 3, 1)
-    assert st.minutes_per_day == [240, 0, 120, 0, 100, 0]
+    assert st.minutes_per_day == [240, 0, 120, 0, 100, 0, 0]
     assert st.hours == 460 / 60 and st.busiest == 0
     assert (st.synced, st.linked, st.clash_pairs) == (3, 1, 1)
 
 
 def test_schedule_stats_empty():
     st = schedule_stats([])
-    assert st.count == 0 and st.sks == 0 and st.courses == [] and st.minutes_per_day == [0] * 6 and st.busiest == 0 and st.clash_pairs == 0
+    assert st.count == 0 and st.sks == 0 and st.courses == [] and st.minutes_per_day == [0] * 7 and st.busiest == 0 and st.clash_pairs == 0
 
 
 def test_schedule_stats_endpoint_matches_list(client):

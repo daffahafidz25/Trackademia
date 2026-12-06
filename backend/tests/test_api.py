@@ -105,7 +105,7 @@ def test_sessions_crud_conflicts_and_ics(client):
     assert s["room"] == "Gd. A · R. 2.2210" and s["synced"] is True
 
     assert client.post("/api/sessions", json={**base, "end": 600}).status_code == 422
-    assert client.post("/api/sessions", json={**base, "day": 6}).status_code == 422
+    assert client.post("/api/sessions", json={**base, "day": 7}).status_code == 422
     assert client.post("/api/sessions", json={**base, "reminder": 7}).status_code == 422
 
     pairs = client.get("/api/sessions/conflicts").json()

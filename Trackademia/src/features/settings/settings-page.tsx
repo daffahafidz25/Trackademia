@@ -37,8 +37,8 @@ import { EASE, Reveal } from "@/components/shared/primitives"
 import { readThemePref, setThemePref, useTheme, type ThemePref } from "@/components/shared/theme-provider"
 import { NotifyTest } from "@/components/shared/notify-test"
 import { useToast } from "@/components/shared/toast"
-import { useSemester, useUser } from "@/components/shared/user"
-import { downloadFile, errorText } from "@/lib/api"
+import { useSemester, useSemesterDates, useUser, type ApiUser } from "@/components/shared/user"
+import { api, downloadFile, errorText } from "@/lib/api"
 import { DEFAULT_TASK_DEFAULTS, readTaskDefaults, setMotionPref, setSidebarCollapsed, useMotionPref, useSidebarCollapsed, writeTaskDefaults, type TaskDefaults } from "@/lib/preferences"
 import { cn } from "@/lib/utils"
 import { useNotifs } from "@/features/notifications/notifications"
@@ -531,6 +531,7 @@ function AcademicSection() {
           </Link>
         </Row>
       </Card>
+      <SemesterDates />
       <Card title="Tugas baru" desc="Isian awal di form “Tambah tugas” · tersimpan di perangkat ini.">
         <div className="mb-3 flex justify-end">{badge}</div>
         <Row label="Deadline bawaan" hint="Berapa hari dari sekarang, dan jam berapa.">
@@ -561,6 +562,77 @@ function AcademicSection() {
         </Row>
       </Card>
     </Section>
+  )
+}
+
+/** Masa perkuliahan: drives "Minggu ke-X dari Y" in Jadwal, the .ics export and the Google Calendar recurrence. */
+function SemesterDates() {
+  const { user, setUser } = useUser()
+  const sem = useSemesterDates()
+  const online = useBackend()
+  const toast = useToast()
+  const [start, setStart] = useState(user.semesterStart)
+  const [end, setEnd] = useState(user.semesterEnd)
+  const [busy, setBusy] = useState(false)
+  // follow the account once /api/auth/me answers (or after a reset)
+  const [seen, setSeen] = useState(`${user.semesterStart}|${user.semesterEnd}`)
+  if (seen !== `${user.semesterStart}|${user.semesterEnd}`) {
+    setSeen(`${user.semesterStart}|${user.semesterEnd}`)
+    setStart(user.semesterStart)
+    setEnd(user.semesterEnd)
+  }
+  const dirty = start !== user.semesterStart || end !== user.semesterEnd
+  const err = !start || !end ? "Isi kedua tanggal." : end <= start ? "Tanggal akhir harus setelah tanggal mulai." : null
+  const [y1, m1, d1] = start.split("-").map(Number)
+  const [y2, m2, d2] = end.split("-").map(Number)
+  const days = err ? 0 : Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 864e5) + 1
+  const weeks = Math.ceil(days / 7)
+
+  const save = async (body: { start: string | null; end: string | null }) => {
+    if (!online) {
+      toast({ tone: "info", title: "Mode demo (offline)", desc: "Masa perkuliahan tidak bisa disimpan tanpa server." })
+      return
+    }
+    setBusy(true)
+    try {
+      setUser(await api<ApiUser>("/api/profile/semester", { method: "PUT", json: body }))
+      toast({ tone: "success", title: body.start ? "Masa perkuliahan disimpan" : "Kembali ke tanggal bawaan", desc: "Jadwal, ekspor .ics, dan Google Calendar mengikuti tanggal ini." })
+    } catch (e) {
+      toast({ tone: "info", title: "Gagal menyimpan", desc: errorText(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card title="Masa perkuliahan" desc="Dipakai untuk “Minggu ke-… dari …” di Jadwal. Jadwal kuliah hanya tampil di antara dua tanggal ini.">
+      <Row label="Mulai kuliah" hint="Hari pertama perkuliahan semester ini.">
+        <input type="date" value={start} max={end || undefined} onChange={(e) => setStart(e.target.value)} aria-label="Tanggal mulai kuliah" className={inputCls} />
+      </Row>
+      <Row label="Akhir kuliah" hint="Hari terakhir perkuliahan (sebelum libur semester).">
+        <input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} aria-label="Tanggal akhir kuliah" className={inputCls} />
+      </Row>
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+        <p className={cn("text-xs", err && dirty ? "font-semibold text-mk-rose" : "text-subtle")} role={err && dirty ? "alert" : undefined}>
+          {err && dirty ? err : (
+            <>
+              <span className="num font-semibold text-strong">{weeks}</span> minggu · <span className="num">{days}</span> hari
+              {!dirty && !sem.custom && " · masih tanggal bawaan"}
+            </>
+          )}
+        </p>
+        <div className="flex gap-2">
+          {sem.custom && !dirty && (
+            <button type="button" disabled={busy} onClick={() => save({ start: null, end: null })} className={btn}>
+              Pakai bawaan
+            </button>
+          )}
+          <motion.button type="button" whileTap={{ scale: 0.95 }} disabled={!dirty || !!err || busy} onClick={() => save({ start, end })} className={cn(btnPrimary, (!dirty || err) && "opacity-50")}>
+            {busy ? "Menyimpan…" : "Simpan"}
+          </motion.button>
+        </div>
+      </div>
+    </Card>
   )
 }
 

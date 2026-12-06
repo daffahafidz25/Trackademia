@@ -1,21 +1,26 @@
+import type { Tone } from "@/components/shared/courses"
 import type { SubjectKey } from "@/components/shared/primitives"
 
 /* ───────────────────────────── Types ───────────────────────────── */
 export const CLASS_TYPES = ["Kuliah", "Praktikum", "Tutorial", "Asistensi"] as const
 export type ClassType = (typeof CLASS_TYPES)[number]
 
-export const DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"] as const
-export const DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const
-/** 0 = Senin … 5 = Sabtu */
-export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5
+export const DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"] as const
+export const DAYS_SHORT = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] as const
+/** 0 = Senin … 6 = Minggu */
+export type DayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
+export const WEEK: DayIndex[] = [0, 1, 2, 3, 4, 5, 6]
 
 export const REMINDERS = [0, 10, 15, 30, 60] as const
 export type Reminder = (typeof REMINDERS)[number]
 
 export type Session = {
   id: string
-  /** SUBJECTS key or a custom matkul key (components/shared/courses) */
+  /** SUBJECTS key or a custom matkul key (components/shared/courses); "" = kegiatan (bukan jadwal kuliah) */
   subject: string
+  /** kegiatan only: its own name + palette color (a kuliah takes both from its matkul) */
+  title?: string
+  tone?: Tone
   /** default ClassType or a custom jenis pertemuan */
   type: string
   day: DayIndex
@@ -34,13 +39,20 @@ export type Session = {
 export type Course = { code: string; name: string; sks: number; lecturer: string; klass: string }
 
 /* ───────────────────────────── Semester ───────────────────────────── */
-/** Senin minggu pertama perkuliahan (lokal). */
-export const SEMESTER_START = { y: 2026, m: 7, d: 24 }
-export const SEMESTER_WEEKS = 16
+/* Masa perkuliahan comes from the user (Pengaturan → Akademik): useSemesterDates() in components/shared/user. */
 
-/** Grid range in minutes (07:00 – 18:00). */
+/** Grid range in minutes: 07:00 – 18:00 is the kuliah day; the grid runs on to DAY_END (evening shaded). */
 export const GRID_START = 7 * 60
 export const GRID_END = 18 * 60
+/** Hours a session may use at all (kelas malam, rapat organisasi, les …). */
+export const DAY_START = 6 * 60
+export const DAY_END = 23 * 60
+
+/** Visible grid range: 07:00 (earlier when a session starts before it) until 23:00 — after that, waktunya istirahat. */
+export function gridRange(sessions: Pick<Session, "start">[]) {
+  const first = Math.min(GRID_START, ...sessions.map((s) => s.start))
+  return { start: Math.max(DAY_START, Math.floor(first / 60) * 60), end: DAY_END }
+}
 
 /* ───────────────────────────── Dummy data ───────────────────────────── */
 export const COURSES: Record<SubjectKey, Course> = {
@@ -157,12 +169,11 @@ export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMo
 /** 0 = Senin … 6 = Minggu */
 export const dayIndexOf = (d: Date) => (d.getDay() + 6) % 7
 
-export function semesterWeek(monday: Date) {
-  const start = new Date(SEMESTER_START.y, SEMESTER_START.m, SEMESTER_START.d)
-  return Math.floor((monday.getTime() - start.getTime()) / (7 * 864e5)) + 1
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+export const MONTHS_LONG = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
+export const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+/** "2026-12-06" for <input type="date"> (local) */
+export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 export const fmtDate = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}`
 export function fmtWeekRange(monday: Date, days: number) {
   const end = addDays(monday, days - 1)
@@ -204,4 +215,11 @@ export function fmtCountdown(min: number) {
   const h = Math.floor(min / 60)
   const m = min % 60
   return m ? `${h} j ${m} mnt` : `${h} jam`
+}
+
+/** "3 kelas · 1 kegiatan" — a kegiatan (subject "") is not a kelas. */
+export const countLabel = (list: Pick<Session, "subject">[]) => {
+  const ev = list.filter((s) => !s.subject).length
+  const kelas = list.length - ev
+  return [kelas ? `${kelas} kelas` : "", ev ? `${ev} kegiatan` : ""].filter(Boolean).join(" · ")
 }

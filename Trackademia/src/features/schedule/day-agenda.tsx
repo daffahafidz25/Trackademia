@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Coffee, MapPin, Plus, Timer, UserRound } f
 import { EASE } from "@/components/shared/primitives"
 import { useSchedCatalog } from "./catalog"
 import { cn } from "@/lib/utils"
-import { DAYS, DAYS_SHORT, fmt, fmtCountdown, fmtDuration, statusOf, type Clock, type DayIndex, type Session } from "./data"
+import { DAYS, WEEK, countLabel, DAYS_SHORT, fmt, fmtCountdown, fmtDuration, statusOf, type Clock, type DayIndex, type Session } from "./data"
 
 type Props = {
   sessions: Session[]
@@ -23,7 +23,7 @@ type Props = {
 
 /** Daily agenda: day tabs, vertical timeline with gaps (→ focus session), clashes and a now-marker. */
 export function DayAgenda({ sessions, allSessions, conflicts, day, setDay, dates, clock, onSelect, onAdd, onFocus }: Props) {
-  const { course } = useSchedCatalog()
+  const { ofSession } = useSchedCatalog()
   const list = sessions.filter((s) => s.day === day).sort((a, b) => a.start - b.start)
   const total = list.reduce((a, s) => a + (s.end - s.start), 0)
   const isToday = clock?.day === day
@@ -32,8 +32,8 @@ export function DayAgenda({ sessions, allSessions, conflicts, day, setDay, dates
   return (
     <div className="surface rounded-xl p-3 sm:p-5">
       {/* day tabs */}
-      <div role="tablist" aria-label="Pilih hari" className="grid grid-cols-6 gap-1 rounded-lg bg-muted p-1">
-        {([0, 1, 2, 3, 4, 5] as DayIndex[]).map((d) => {
+      <div role="tablist" aria-label="Pilih hari" className="grid grid-cols-7 gap-1 rounded-lg bg-muted p-1">
+        {WEEK.map((d) => {
           const n = allSessions.filter((s) => s.day === d).length
           const active = d === day
           const today = clock?.day === d
@@ -68,7 +68,7 @@ export function DayAgenda({ sessions, allSessions, conflicts, day, setDay, dates
                 {DAYS[day]}
                 {isToday && <span className="ml-2 font-serif text-lg font-normal italic text-brand dark:text-glow">hari ini</span>}
               </h3>
-              <p className="num mt-0.5 text-xs text-subtle">{list.length ? `${list.length} kelas · ${fmtDuration(total)} · ${fmt(list[0].start)}–${fmt(Math.max(...list.map((s) => s.end)))}` : "Tidak ada kelas"}</p>
+              <p className="num mt-0.5 text-xs text-subtle">{list.length ? `${countLabel(list)} · ${fmtDuration(total)} · ${fmt(list[0].start)}–${fmt(Math.max(...list.map((s) => s.end)))}` : "Tidak ada kelas"}</p>
             </div>
             <motion.button whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.95 }} onClick={() => onAdd(day)} className="flex h-9 items-center gap-1.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3.5 text-xs font-semibold text-strong hover:border-brand/40">
               <Plus className="size-3.5" /> Tambah di {DAYS[day]}
@@ -91,8 +91,8 @@ export function DayAgenda({ sessions, allSessions, conflicts, day, setDay, dates
                 const gap = prev ? s.start - prev.end : 0
                 const st = statusOf(s, clock)
                 const clash = conflicts.has(s.id)
-                const color = course(s.subject).color
-                const c = course(s.subject)
+                const color = ofSession(s).color
+                const c = ofSession(s)
                 const live = st === "live"
                 return (
                   <Fragment key={s.id}>
@@ -200,9 +200,9 @@ function NowMarker({ min, done }: { min: number; done?: boolean }) {
   )
 }
 
-export function TypeChip({ s, className }: { s: Pick<Session, "type" | "subject">; className?: string }) {
-  const { course } = useSchedCatalog()
-  const color = course(s.subject).color
+export function TypeChip({ s, className }: { s: Pick<Session, "type" | "subject" | "title" | "tone">; className?: string }) {
+  const { ofSession } = useSchedCatalog()
+  const color = ofSession(s).color
   return (
     <span
       className={cn("rounded-pill px-2 py-0.5 text-[10px] font-bold", className)}

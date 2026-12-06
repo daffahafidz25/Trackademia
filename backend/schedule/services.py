@@ -6,6 +6,7 @@ from django.conf import settings
 from ninja.errors import HttpError
 
 from accounts.models import User
+from core.academic import first_weekday, semester_range
 from integrations.google import calendar as gcal
 from integrations.google import client_for
 from integrations.google.client import GoogleError
@@ -17,7 +18,7 @@ TZ_OFFSET_HOURS = 7  # WIB
 
 
 def to_out(s: ClassSession) -> SessionOut:
-    return SessionOut(id=s.id, subject=s.course.key, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced, gcal_linked=bool(s.gcal_event_id))
+    return SessionOut(id=s.id, subject=s.course.key if s.course else None, title=(s.title or None) if s.is_event else None, tone=s.color if s.is_event else None, type=s.type, day=s.day, start=s.start, end=s.end, room=s.room, note=s.note, reminder=s.reminder, synced=s.synced, gcal_linked=bool(s.gcal_event_id))
 
 
 def sessions_of(user: User) -> list[ClassSession]:
@@ -52,22 +53,28 @@ def clash_pairs(items: list[ClassSession]) -> list[tuple[ClassSession, ClassSess
 
 
 def schedule_stats(items: list[ClassSession]) -> ScheduleStats:
+    """Kuliah numbers (SKS, pertemuan, jam) count classes only; kegiatan are counted apart. Clashes count both —
+    a rapat on top of a lecture is still a clash."""
+    every = items
+    events = [s for s in items if s.course is None]
+    items = [s for s in items if s.course is not None]
     seen: dict[str, int] = {}
     for s in items:
         seen.setdefault(s.course.key, s.course.sks or 0)
-    per_day = [sum(s.end - s.start for s in items if s.day == d) for d in range(6)]
+    per_day = [sum(s.end - s.start for s in items if s.day == d) for d in range(7)]
     return ScheduleStats(
         courses=[CourseSks(key=k, sks=v) for k, v in seen.items()],
         sks=sum(seen.values()),
         count=len(items),
         kuliah=sum(1 for s in items if s.type == "Kuliah"),
         other=sum(1 for s in items if s.type != "Kuliah"),
+        events=len(events),
         minutes_per_day=per_day,
         hours=sum(per_day) / 60,
         busiest=per_day.index(max(per_day)),
-        synced=sum(1 for s in items if s.synced),
-        linked=sum(1 for s in items if s.gcal_event_id),
-        clash_pairs=len(clash_pairs(items)),
+        synced=sum(1 for s in every if s.synced),
+        linked=sum(1 for s in every if s.gcal_event_id),
+        clash_pairs=len(clash_pairs(every)),
     )
 
 
@@ -80,17 +87,17 @@ def _stamp(d: date, minutes: int) -> str:
     return f"{d:%Y%m%d}T{minutes // 60:02d}{minutes % 60:02d}00"
 
 
-def build_ics(items: list[ClassSession], now: datetime | None = None) -> str:
-    """Weekly recurring events until the end of the semester — importable into Google/Apple Calendar/Outlook."""
-    start = settings.SEMESTER_START
-    until_local = start + timedelta(days=settings.SEMESTER_WEEKS * 7 - 1)
+def build_ics(items: list[ClassSession], now: datetime | None = None, semester: tuple[date, date] | None = None) -> str:
+    """Weekly recurring events over the masa perkuliahan — importable into Google/Apple Calendar/Outlook."""
+    start, until_local = semester or semester_range()
     until_utc = datetime(until_local.year, until_local.month, until_local.day, 23, 59, tzinfo=UTC) - timedelta(hours=TZ_OFFSET_HOURS)
     dtstamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Trackademia//Jadwal Kuliah//ID", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Jadwal Kuliah — Trackademia", "X-WR-TIMEZONE:Asia/Jakarta"]
     for s in items:
         c = s.course
-        first = start + timedelta(days=s.day)
-        desc = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x) + (f"\n{s.note}" if s.note else "")
+        first = first_weekday(start, s.day)
+        details = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x) if c else ""
+        desc = "\n".join(x for x in (details, s.note) if x)
         lines += [
             "BEGIN:VEVENT",
             f"UID:{s.id}@trackademia",
@@ -98,12 +105,12 @@ def build_ics(items: list[ClassSession], now: datetime | None = None) -> str:
             f"DTSTART;TZID=Asia/Jakarta:{_stamp(first, s.start)}",
             f"DTEND;TZID=Asia/Jakarta:{_stamp(first, s.end)}",
             f"RRULE:FREQ=WEEKLY;UNTIL={until_utc:%Y%m%dT%H%M%SZ}",
-            f"SUMMARY:{ics_escape(f'{c.full_name or c.name} ({s.type})')}",
+            f"SUMMARY:{ics_escape(s.summary)}",
             f"LOCATION:{ics_escape(s.room)}",
             f"DESCRIPTION:{ics_escape(desc)}",
         ]
         if s.reminder:
-            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{ics_escape(c.full_name or c.name)}", f"TRIGGER:-PT{s.reminder}M", "END:VALARM"]
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{ics_escape(s.full_label)}", f"TRIGGER:-PT{s.reminder}M", "END:VALARM"]
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"

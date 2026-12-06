@@ -54,14 +54,15 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
   const google = useGoogle()
   const gLive = google.status !== null
   const calConnected = !!google.status?.calendar.connected
-  const { course } = useSchedCatalog()
+  const { ofSession } = useSchedCatalog()
   const [confirm, setConfirm] = useState(false)
-  const c = course(s.subject)
-  const color = course(s.subject).color
+  const c = ofSession(s)
+  const color = c.color
   const st = statusOf(s, clock)
   const clashes = sessions.filter((o) => o.id !== s.id && overlaps(o, s))
-  const tasks = RELATED_TASKS[s.subject] ?? []
-  const files = INITIAL_FILES.filter((f) => f.subject === s.subject).length
+  const event = !!c.event
+  const tasks = event ? [] : (RELATED_TASKS[s.subject] ?? [])
+  const files = event ? 0 : INITIAL_FILES.filter((f) => f.subject === s.subject).length
   const status =
     clock?.day === s.day
       ? st === "live"
@@ -83,7 +84,7 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
           <div className="flex flex-wrap items-center gap-2">
             <TypeChip s={s} />
             <span className="num text-[11px] font-semibold text-subtle">
-              {courseLine(c) || "Matkul kustom"}
+              {event ? "Bukan jadwal kuliah" : courseLine(c) || "Matkul kustom"}
             </span>
           </div>
           <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} aria-label="Tutup" className="grid size-9 shrink-0 place-items-center rounded-pill border border-line bg-[var(--bg-surface-solid)] text-strong hover:bg-muted">
@@ -118,7 +119,7 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
                 <p className="font-bold text-strong">Jadwal bentrok</p>
                 {clashes.map((o) => (
                   <p key={o.id}>
-                    {course(o.subject).name} ({o.type}) · <span className="num">{fmtRange(o)}</span>
+                    {ofSession(o).name} ({o.type}) · <span className="num">{fmtRange(o)}</span>
                   </p>
                 ))}
               </div>
@@ -127,10 +128,10 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
         </AnimatePresence>
 
         <motion.dl variants={item} className="grid grid-cols-2 gap-2">
-          <Info icon={MapPin} label="Ruang" value={s.room} wide />
-          <Info icon={UserRound} label="Dosen" value={c.lecturer || "—"} wide />
-          <Info icon={GraduationCap} label="Bobot" value={c.sks ? `${c.sks} SKS` : "—"} />
-          <Info icon={Clock3} label="Durasi" value={fmtDuration(s.end - s.start)} />
+          <Info icon={MapPin} label={event ? "Tempat" : "Ruang"} value={s.room} wide />
+          {!event && <Info icon={UserRound} label="Dosen" value={c.lecturer || "—"} wide />}
+          {!event && <Info icon={GraduationCap} label="Bobot" value={c.sks ? `${c.sks} SKS` : "—"} />}
+          <Info icon={Clock3} label="Durasi" value={fmtDuration(s.end - s.start)} wide={event} />
         </motion.dl>
 
         {s.note && (
@@ -142,7 +143,7 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
         {/* reminder */}
         <motion.section variants={item}>
           <h3 className="flex items-center gap-2 text-xs font-bold tracking-wide text-subtle uppercase">
-            <BellRing className="size-3.5" /> Pengingat sebelum kelas
+            <BellRing className="size-3.5" /> Pengingat sebelum {event ? "kegiatan" : "kelas"}
           </h3>
           <div role="radiogroup" aria-label="Pengingat" className="mt-2 flex flex-wrap gap-1.5">
             {REMINDERS.map((r) => (
@@ -189,7 +190,8 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
           <Switch on={s.synced} label="Sinkron ke Google Calendar" onChange={(v) => onUpdate(s.id, { synced: v })} />
         </motion.section>
 
-        {/* related */}
+        {/* related (a kegiatan has no matkul, so no tugas / file materi) */}
+        {!event && (
         <motion.section variants={item}>
           <h3 className="flex items-center gap-2 text-xs font-bold tracking-wide text-subtle uppercase">
             <ListTodo className="size-3.5" /> Tugas terkait
@@ -220,6 +222,7 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
             <span className="num rounded-pill bg-brand-soft px-2 text-[11px] text-brand dark:text-glow">{files}</span>
           </Link>
         </motion.section>
+        )}
       </motion.div>
 
       {/* footer */}

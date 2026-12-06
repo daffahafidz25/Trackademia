@@ -2,16 +2,16 @@
 
 import { useRef, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, BookPlus, Check, MapPin, Plus, Shapes, StickyNote, X } from "lucide-react"
+import { AlertTriangle, BookPlus, CalendarHeart, Check, MapPin, Plus, Shapes, StickyNote, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { AddLabelPanel } from "@/components/shared/add-label-panel"
-import { nextTone } from "@/components/shared/courses"
+import { TONES, TONE_LABEL, nextTone, toneVar, type Tone } from "@/components/shared/courses"
 import { useToast } from "@/components/shared/toast"
-import { useSchedCatalog } from "./catalog"
+import { EVENT_TYPE, useSchedCatalog } from "./catalog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 import { ReminderChip, Switch } from "./session-drawer"
-import { DAYS, DAYS_SHORT, GRID_END, GRID_START, REMINDERS, fmt, fmtDuration, fmtRange, overlaps, parseTime, type DayIndex, type Session } from "./data"
+import { DAY_END, DAY_START, DAYS, DAYS_SHORT, WEEK, REMINDERS, fmt, fmtDuration, fmtRange, overlaps, parseTime, type Session } from "./data"
 
 export type Draft = Omit<Session, "id"> & { id?: string }
 
@@ -28,6 +28,7 @@ export const blankDraft = (p: Partial<Draft> = {}): Draft => ({
 })
 
 const DURATIONS = [50, 100, 150]
+const MAX_TITLE = 60
 const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "" }
 
 function MetaInput({ label, value, onChange, placeholder, mono, className, inputMode }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; mono?: boolean; className?: string; inputMode?: "numeric" }) {
@@ -73,7 +74,7 @@ export function SessionForm({ draft, sessions, onClose, onSave }: { draft: Draft
 }
 
 function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions: Session[]; onClose: () => void; onSave: (d: Draft) => void }) {
-  const { course, courses, types, addCourse, removeCourse, addType, removeType } = useSchedCatalog()
+  const { courses, ofSession, types, addCourse, removeCourse, addType, removeType } = useSchedCatalog()
   const toast = useToast()
   const [adding, setAdding] = useState<null | "course" | "type">(null)
   const [meta, setMeta] = useState(BLANK_META)
@@ -83,29 +84,37 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const [endStr, setEndStr] = useState(fmt(initial.end))
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
   const editing = !!initial.id
+  // "Bukan jadwal kuliah": a kegiatan has its own name + color and no matkul / jenis pertemuan
+  const [event, setEvent] = useState(!!initial.id && !initial.subject)
+  const [title, setTitle] = useState(initial.title ?? "")
+  const [tone, setTone] = useState<Tone>(initial.tone ?? "amber")
 
   const start = parseTime(startStr)
   const end = parseTime(endStr)
-  const timeErr = Number.isNaN(start) || Number.isNaN(end) ? "Isi jam mulai & selesai." : end <= start ? "Jam selesai harus setelah jam mulai." : start < GRID_START || end > GRID_END ? `Jam kuliah antara ${fmt(GRID_START)}–${fmt(GRID_END)}.` : null
-  const roomErr = !d.room.trim() ? "Ruang wajib diisi." : null
+  const timeErr = Number.isNaN(start) || Number.isNaN(end) ? "Isi jam mulai & selesai." : end <= start ? "Jam selesai harus setelah jam mulai." : start < DAY_START || end > DAY_END ? `Jam ${event ? "kegiatan" : "kuliah"} antara ${fmt(DAY_START)}–${fmt(DAY_END)}.` : null
+  const roomErr = !d.room.trim() ? (event ? "Tempat wajib diisi." : "Ruang wajib diisi.") : null
   const hasCourse = courses.some((x) => x.key === d.subject)
-  const subjectErr = hasCourse ? null : "Pilih mata kuliah, atau tambahkan lewat Matkul baru."
-  const valid = !timeErr && !roomErr && !subjectErr
+  const subjectErr = event || hasCourse ? null : "Pilih mata kuliah, tambahkan lewat Matkul baru, atau aktifkan Bukan jadwal kuliah."
+  const titleErr = !event ? null : !title.trim() ? "Isi nama kegiatan." : title.trim().length > MAX_TITLE ? `Nama kegiatan maksimal ${MAX_TITLE} karakter.` : null
+  const valid = !timeErr && !roomErr && !subjectErr && !titleErr
   const probe = { day: d.day, start: Number.isNaN(start) ? 0 : start, end: Number.isNaN(end) ? 0 : end }
   const clashes = timeErr ? [] : sessions.filter((o) => o.id !== d.id && overlaps(o, probe))
   const rooms = Array.from(new Set(sessions.map((s) => s.room))).sort()
-  const color = course(d.subject).color
-  const c = course(d.subject)
+  const c = ofSession(d)
+  const color = event ? toneVar(tone) : c.color
+  const typeLabel = event ? EVENT_TYPE : d.type
+  const previewName = event ? title.trim() || "Nama kegiatan" : hasCourse ? c.name : "Pilih mata kuliah"
   const [touched, setTouched] = useState(false)
 
   const setDuration = (min: number) => {
     if (Number.isNaN(start)) return
-    setEndStr(fmt(Math.min(start + min, GRID_END)))
+    setEndStr(fmt(Math.min(start + min, DAY_END)))
   }
   const submit = () => {
     setTouched(true)
     if (!valid) return
-    onSave({ ...d, start, end, room: d.room.trim(), note: d.note?.trim() || undefined })
+    const base = { ...d, start, end, room: d.room.trim(), note: d.note?.trim() || undefined }
+    onSave(event ? { ...base, subject: "", type: EVENT_TYPE, title: title.trim(), tone } : { ...base, type: d.type === EVENT_TYPE ? (types[0]?.name ?? "Kuliah") : d.type, title: undefined, tone: undefined })
   }
 
   return (
@@ -138,8 +147,8 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           <motion.span aria-hidden layout className="absolute inset-y-0 left-0 w-1" style={{ background: color }} />
           <p className="text-[10px] font-bold tracking-[0.12em] text-subtle uppercase">Pratinjau</p>
           <AnimatePresence mode="wait" initial={false}>
-            <motion.p key={d.subject} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="mt-1 text-lg font-bold tracking-tight text-strong">
-              {hasCourse ? c.name : "Pilih mata kuliah"} <span className="text-sm font-semibold text-subtle">· {d.type}</span>
+            <motion.p key={event ? "event" : d.subject} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="mt-1 text-lg font-bold tracking-tight text-strong">
+              {previewName} <span className="text-sm font-semibold text-subtle">· {typeLabel}</span>
             </motion.p>
           </AnimatePresence>
           <p className="mt-1 text-sm text-body">
@@ -149,7 +158,57 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           </p>
         </motion.div>
 
-        <motion.fieldset variants={step}>
+        <motion.label variants={step} className={cn("flex cursor-pointer items-center gap-3 rounded-lg border p-3.5 transition-colors duration-300", event ? "border-transparent" : "border-line hover:border-brand/30")} style={event ? { background: `color-mix(in oklab, ${color} 12%, var(--bg-surface-solid))`, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} 45%, transparent)` } : undefined}>
+          <motion.span animate={{ rotate: event ? 0 : -8, scale: event ? 1 : 0.92 }} transition={{ type: "spring", stiffness: 420, damping: 22 }} className="grid size-9 shrink-0 place-items-center rounded-md text-white transition-colors duration-300" style={{ background: event ? `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 55%, white))` : "var(--text-subtle)" }}>
+            <CalendarHeart className="size-4" />
+          </motion.span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-strong">Bukan jadwal kuliah</span>
+            <span className="block text-[11px] leading-snug text-subtle">Rapat, organisasi, les, kerja part-time — tanpa matkul, tidak dihitung ke SKS.</span>
+          </span>
+          <Switch on={event} label="Bukan jadwal kuliah" onChange={setEvent} />
+        </motion.label>
+
+        <AnimatePresence mode="wait" initial={false}>
+          {event ? (
+            <motion.fieldset key="event" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28, ease: EASE }}>
+              <Legend htmlFor="event-title">Nama kegiatan</Legend>
+              <div className="relative mt-2">
+                <input
+                  id="event-title"
+                  value={title}
+                  maxLength={MAX_TITLE + 8}
+                  autoFocus={!editing}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="mis. Rapat BEM, Latihan UKM"
+                  aria-invalid={!!(titleErr && touched)}
+                  className={cn("h-11 w-full rounded-md border bg-[var(--bg-surface-solid)] pr-14 pl-3 text-sm text-strong outline-none placeholder:text-subtle focus:border-brand", titleErr && touched ? "border-mk-rose" : "border-line")}
+                />
+                <span className={cn("num pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[10px]", title.trim().length > MAX_TITLE ? "text-mk-rose" : "text-subtle")}>
+                  {title.trim().length}/{MAX_TITLE}
+                </span>
+              </div>
+              {titleErr && touched && (
+                <p role="alert" className="mt-1.5 text-xs font-semibold text-mk-rose">
+                  {titleErr}
+                </p>
+              )}
+              <p className="mt-3 text-[11px] font-semibold text-subtle">Warna</p>
+              <div className="mt-1.5 flex flex-wrap gap-2" role="radiogroup" aria-label="Warna kegiatan">
+                {TONES.map((t) => (
+                  <motion.button type="button" key={t} role="radio" aria-checked={tone === t} aria-label={TONE_LABEL[t]} title={TONE_LABEL[t]} whileTap={{ scale: 0.85 }} whileHover={{ scale: 1.12 }} onClick={() => setTone(t)} className="relative grid size-8 place-items-center rounded-pill" style={{ background: toneVar(t) }}>
+                    {tone === t && (
+                      <motion.span layoutId="event-tone" className="absolute -inset-1 rounded-pill border-2" style={{ borderColor: toneVar(t) }} transition={{ type: "spring", stiffness: 460, damping: 30 }} />
+                    )}
+                    {tone === t && <Check className="relative size-3.5 text-white" />}
+                  </motion.button>
+                ))}
+              </div>
+              <p className="mt-2.5 text-[11px] text-subtle">Tetap muncul di grid & dicek bentrok, tapi tidak membuat folder matkul di My File.</p>
+            </motion.fieldset>
+          ) : (
+        <motion.div key="class" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28, ease: EASE }} className="space-y-6">
+        <fieldset>
           <Legend>Mata kuliah</Legend>
           <motion.div layout className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <AnimatePresence initial={false}>
@@ -228,9 +287,9 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           {adding !== "course" && hasCourse && (
             <p className="num mt-2 text-[11px] text-subtle">{[c.code, c.sks ? `${c.sks} SKS` : "", c.klass, c.lecturer].filter(Boolean).join(" · ") || "Matkul kustom · tanpa detail tambahan"}</p>
           )}
-        </motion.fieldset>
+        </fieldset>
 
-        <motion.fieldset variants={step}>
+        <fieldset>
           <Legend>Jenis pertemuan</Legend>
           <motion.div layout className="mt-2 flex flex-wrap gap-1 rounded-lg bg-muted p-1">
             {types.map((t) => {
@@ -279,12 +338,16 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
               />
             )}
           </AnimatePresence>
-        </motion.fieldset>
+        </fieldset>
+        </motion.div>
+          )}
+        </AnimatePresence>
 
         <motion.fieldset variants={step}>
           <Legend>Hari</Legend>
-          <div className="mt-2 grid grid-cols-6 gap-1.5">
-            {([0, 1, 2, 3, 4, 5] as DayIndex[]).map((i) => (
+          <div className="mt-2 grid grid-cols-7 gap-1">
+            {WEEK.map((i) => (
+
               <motion.button
                 type="button"
                 key={i}
@@ -331,7 +394,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                     <p className="font-bold text-strong">Bentrok dengan {clashes.length} jadwal</p>
                     {clashes.map((o) => (
                       <p key={o.id}>
-                        {course(o.subject).name} ({o.type}) · <span className="num">{fmtRange(o)}</span>
+                        {ofSession(o).name} ({o.type}) · <span className="num">{fmtRange(o)}</span>
                       </p>
                     ))}
                     <p className="mt-1 text-subtle">Tetap bisa disimpan — bloknya akan ditandai merah.</p>
@@ -343,7 +406,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
         </motion.fieldset>
 
         <motion.fieldset variants={step}>
-          <Legend htmlFor="room">Ruang</Legend>
+          <Legend htmlFor="room">{event ? "Tempat" : "Ruang"}</Legend>
           <div className="relative mt-2">
             <MapPin className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-subtle" />
             <input
@@ -433,7 +496,7 @@ function TimeField({ label, value, onChange }: { label: string; value: string; o
   return (
     <label className="flex flex-col gap-0.5 rounded-md border border-line bg-[var(--bg-surface-solid)] px-3 py-2 focus-within:border-brand">
       <span className="text-[11px] font-semibold text-subtle">{label}</span>
-      <input type="time" step={300} min={fmt(GRID_START)} max={fmt(GRID_END)} value={value} onChange={(e) => onChange(e.target.value)} className="num w-full min-w-0 bg-transparent text-base font-semibold text-strong outline-none [color-scheme:light] dark:[color-scheme:dark]" />
+      <input type="time" step={300} min={fmt(DAY_START)} max={fmt(DAY_END)} value={value} onChange={(e) => onChange(e.target.value)} className="num w-full min-w-0 bg-transparent text-base font-semibold text-strong outline-none [color-scheme:light] dark:[color-scheme:dark]" />
     </label>
   )
 }

@@ -18,6 +18,10 @@ export type ApiUser = {
   semester: number | null
   semesterLabel: string
   periodLabel: string
+  /** masa perkuliahan, "YYYY-MM-DD" (Pengaturan → Akademik; bawaan dari server bila belum diisi) */
+  semesterStart: string
+  semesterEnd: string
+  semesterCustom: boolean
 }
 export type User = ApiUser & { initials: string }
 
@@ -42,6 +46,9 @@ const DEMO: User = toUser({
   semester: 3,
   semesterLabel: "Semester 3",
   periodLabel: "Gasal 2026/2027",
+  semesterStart: "2026-08-24",
+  semesterEnd: "2026-12-13",
+  semesterCustom: false,
 })
 
 /** Sementara /api/auth/me belum menjawab: kosong (jangan pernah menampilkan nama akun demo ke user asli). */
@@ -59,6 +66,34 @@ export function useSemester() {
   const { user, loaded } = useUser()
   const label = user.semesterLabel || (loaded ? "Semester 1" : "")
   return { label, period: user.periodLabel, eyebrow: user.periodLabel ? `${label} · ${user.periodLabel}` : label }
+}
+
+/** "2026-08-24" → local midnight Date (never `new Date(iso)`, which would be UTC). */
+export const parseDay = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number)
+  return new Date(y, (m || 1) - 1, d || 1)
+}
+const WEEK_MS = 7 * 864e5
+const mondayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7))
+
+/** Masa perkuliahan as dates: "Minggu ke-X dari Y" in Jadwal, weeks counted Senin–Minggu from the start's week. */
+export function useSemesterDates() {
+  const { user } = useUser()
+  return useMemo(() => {
+    const start = parseDay(user.semesterStart || DEMO.semesterStart)
+    const end = parseDay(user.semesterEnd || DEMO.semesterEnd)
+    const weeks = Math.round((mondayOf(end).getTime() - mondayOf(start).getTime()) / WEEK_MS) + 1
+    return {
+      start,
+      end,
+      weeks,
+      custom: user.semesterCustom,
+      /** week number of the week starting at `monday` (may be ≤ 0 or > weeks) */
+      weekOf: (monday: Date) => Math.round((mondayOf(monday).getTime() - mondayOf(start).getTime()) / WEEK_MS) + 1,
+      /** date falls inside the masa perkuliahan */
+      contains: (d: Date) => d >= start && d <= end,
+    }
+  }, [user.semesterStart, user.semesterEnd, user.semesterCustom])
 }
 
 /**

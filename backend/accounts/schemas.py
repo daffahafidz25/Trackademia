@@ -1,9 +1,10 @@
 """User & profile bodies."""
 
 import re
+from datetime import date, timedelta
 from typing import Annotated
 
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from core.schemas import Model, clean, opt_text
 
@@ -25,11 +26,25 @@ class UserOut(Model):
     semester_label: str = ""
     #: "Gasal 2026/2027"
     period_label: str = ""
+    #: masa perkuliahan (Pengaturan → Akademik) — selalu terisi: tanggal user atau bawaan
+    semester_start: date
+    semester_end: date
+    #: True = user mengisi tanggalnya sendiri
+    semester_custom: bool = False
 
     @field_validator("bio", mode="before")
     @classmethod
     def _bio_none(cls, v):
         return v or ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _semester(cls, v):
+        if hasattr(v, "semester_dates"):  # a User row → fill the masa perkuliahan from its dates (or the default)
+            start, end = v.semester_dates
+            return {**{f: getattr(v, f) for f in cls.model_fields if hasattr(v, f) and f not in ("semester_start", "semester_end")},
+                    "semester_start": start, "semester_end": end, "semester_custom": v.semester_start is not None}
+        return v
 
 
 RESERVED_HANDLES = frozenset(
@@ -77,3 +92,23 @@ class HandleCheck(Model):
 class LogoutOut(Model):
     ok: bool
     sso_logout_url: str
+
+
+class SemesterIn(Model):
+    """Masa perkuliahan. Both empty = back to the default dates."""
+
+    start: date | None = None
+    end: date | None = None
+
+    @model_validator(mode="after")
+    def _check(self):
+        if (self.start is None) != (self.end is None):
+            raise ValueError("Isi tanggal mulai dan akhir kuliah, atau kosongkan keduanya.")
+        if self.start and self.end:
+            if self.end <= self.start:
+                raise ValueError("Tanggal akhir kuliah harus setelah tanggal mulai.")
+            if self.end - self.start > timedelta(days=366):
+                raise ValueError("Masa perkuliahan maksimal 1 tahun.")
+            if self.end - self.start < timedelta(days=6):
+                raise ValueError("Masa perkuliahan minimal 1 minggu.")
+        return self

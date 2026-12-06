@@ -4,8 +4,12 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"]
+from catalog.models import TONE_CHOICES
+
+DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 DAY_CHOICES = list(enumerate(DAYS))
+#: `type` of a slot that is not a class (organisasi, les, kerja kelompok, …)
+EVENT_TYPE = "Kegiatan"
 REMINDER_CHOICES = [(0, "Tanpa pengingat"), (10, "10 menit"), (15, "15 menit"), (30, "30 menit"), (60, "1 jam")]
 
 
@@ -14,12 +18,15 @@ def hhmm(minutes: int) -> str:
 
 
 class ClassSession(models.Model):
-    """Satu slot jadwal kuliah yang berulang tiap minggu."""
+    """Satu slot mingguan: kuliah (punya mata kuliah) atau kegiatan lain (tanpa matkul, nama + warna sendiri)."""
 
     id = models.CharField(primary_key=True, max_length=36)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="class_sessions")
-    course = models.ForeignKey("catalog.Course", on_delete=models.PROTECT, related_name="sessions", verbose_name="mata kuliah")
-    #: name of a ClassType of the same user
+    #: empty = "Bukan jadwal kuliah" (rapat organisasi, les, …) — then `title` and `tone` describe it
+    course = models.ForeignKey("catalog.Course", on_delete=models.PROTECT, null=True, blank=True, related_name="sessions", verbose_name="mata kuliah")
+    title = models.CharField("nama kegiatan", max_length=60, blank=True, default="")
+    tone = models.CharField("warna kegiatan", max_length=16, null=True, blank=True, choices=TONE_CHOICES)
+    #: name of a ClassType of the same user, or EVENT_TYPE for a non-class slot
     type = models.CharField("jenis", max_length=64)
     #: 0 = Senin … 5 = Sabtu
     day = models.IntegerField("hari", choices=DAY_CHOICES)
@@ -44,7 +51,30 @@ class ClassSession(models.Model):
         verbose_name_plural = "jadwal kuliah"
 
     def __str__(self) -> str:
-        return f"{self.course} ({self.type}) — {DAYS[self.day]} {self.time_range}"
+        return f"{self.label} ({self.type}) — {DAYS[self.day]} {self.time_range}"
+
+    @property
+    def is_event(self) -> bool:
+        return self.course_id is None
+
+    @property
+    def label(self) -> str:
+        """Short name: the matkul, or the kegiatan's own name."""
+        return self.title if self.course is None else self.course.name
+
+    @property
+    def full_label(self) -> str:
+        """Name for calendars: the matkul's full name, or the kegiatan's name."""
+        return self.title if self.course is None else (self.course.full_name or self.course.name)
+
+    @property
+    def color(self) -> str:
+        return (self.tone or "cobalt") if self.course is None else self.course.tone
+
+    @property
+    def summary(self) -> str:
+        """Calendar title: "Basis Data (Kuliah)", or just "Rapat BEM" for a kegiatan."""
+        return self.full_label if self.is_event else f"{self.full_label} ({self.type})"
 
     @property
     def time_range(self) -> str:

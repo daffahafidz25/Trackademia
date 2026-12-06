@@ -6,9 +6,20 @@ Rule (UI): semester 1 starts in **July of the angkatan year**, each semester las
 Jul–Dec = semester Gasal, Jan–Jun = semester Genap.
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 from django.conf import settings
+
+
+def semester_range(start: date | None = None, end: date | None = None) -> tuple[date, date]:
+    """Masa perkuliahan: the dates the user set in Pengaturan → Akademik, else SEMESTER_START + SEMESTER_WEEKS (env)."""
+    s = start or settings.SEMESTER_START
+    return s, end or s + timedelta(days=settings.SEMESTER_WEEKS * 7 - 1)
+
+
+def first_weekday(start: date, weekday: int) -> date:
+    """First date on/after `start` that falls on `weekday` (0 = Senin … 6 = Minggu) — a jadwal's first meeting."""
+    return start + timedelta(days=(weekday - start.weekday()) % 7)
 
 
 def semester_number(angkatan: int | None, today: date | None = None) -> int | None:

@@ -4,7 +4,7 @@ from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, Permis
 from django.db import models
 from django.utils import timezone
 
-from core.academic import period_label, semester_label, semester_number
+from core.academic import period_label, semester_label, semester_number, semester_range
 
 
 class UserManager(BaseUserManager):
@@ -41,6 +41,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     handle = models.CharField(max_length=20, unique=True, null=True, blank=True)
     bio = models.CharField(max_length=280, null=True, blank=True)
     angkatan = models.IntegerField(null=True, blank=True)
+    #: masa perkuliahan semester ini (Pengaturan → Akademik); kosong = SEMESTER_START/SEMESTER_WEEKS dari env
+    semester_start = models.DateField("mulai kuliah", null=True, blank=True)
+    semester_end = models.DateField("akhir kuliah", null=True, blank=True)
 
     # ── Django auth (only staff use a password, to open /admin) ──
     # db_default: the database itself fills these in, so rows inserted without them (e.g. by the old FastAPI
@@ -84,3 +87,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def period_label(self) -> str:
         return period_label()
+
+    @property
+    def semester_dates(self):
+        """(mulai, akhir) kuliah — the user's own dates or the env default."""
+        return semester_range(self.semester_start, self.semester_end)

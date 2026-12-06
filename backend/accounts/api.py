@@ -15,7 +15,7 @@ from core.auth import me
 from . import cas
 from .models import User
 from .onboarding import seed_user
-from .schemas import HandleCheck, LogoutOut, ProfileIn, UserOut, check_handle
+from .schemas import HandleCheck, LogoutOut, ProfileIn, SemesterIn, UserOut, check_handle
 
 auth_router = Router(tags=["auth"], by_alias=True)
 profile_router = Router(tags=["profil"], by_alias=True)
@@ -109,4 +109,18 @@ def save_profile(request: HttpRequest, body: ProfileIn):
             user.save(update_fields=["name", "handle", "bio", "major", "angkatan"])
     except IntegrityError:  # two people claiming the same handle at the same moment
         raise taken from None
+    return user
+
+
+@profile_router.put("/semester", response=UserOut)
+def save_semester(request: HttpRequest, body: SemesterIn):
+    """Masa perkuliahan (Pengaturan → Akademik): "Minggu ke-X dari Y" di Jadwal, .ics, dan Google Calendar ikut tanggal ini."""
+    user = me(request)
+    user.semester_start, user.semester_end = body.start, body.end
+    user.save(update_fields=["semester_start", "semester_end"])
+    # the recurring Google Calendar events start/stop on these dates — re-send the synced ones
+    from schedule.services import sync_gcal
+
+    for s in user.class_sessions.filter(synced=True):
+        sync_gcal(user, s)
     return user

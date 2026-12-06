@@ -19,9 +19,11 @@ export type ScheduleStats = {
   synced: number
   linked: number
   clashPairs: number
+  /** kegiatan (bukan jadwal kuliah): only in synced/linked/clashPairs, not in the class numbers */
+  events: number
 }
 
-const EMPTY: ScheduleStats = { courses: [], sks: 0, count: 0, kuliah: 0, other: 0, minutesPerDay: [0, 0, 0, 0, 0, 0], hours: 0, busiest: 0, synced: 0, linked: 0, clashPairs: 0 }
+const EMPTY: ScheduleStats = { courses: [], sks: 0, count: 0, kuliah: 0, other: 0, minutesPerDay: [0, 0, 0, 0, 0, 0, 0], hours: 0, busiest: 0, synced: 0, linked: 0, clashPairs: 0, events: 0 }
 
 /** Offline demo mode (no server): the numbers of the demo timetable. */
 const OFFLINE_DEMO: ScheduleStats = {
@@ -39,12 +41,13 @@ const OFFLINE_DEMO: ScheduleStats = {
   count: 14,
   kuliah: 8,
   other: 6,
-  minutesPerDay: [200, 350, 350, 270, 240, 0],
+  minutesPerDay: [200, 350, 350, 270, 240, 0, 0],
   hours: 23.5,
   busiest: 1,
   synced: 12,
   linked: 0,
   clashPairs: 1,
+  events: 0,
 }
 
 /** Re-fetched whenever the timetable changes (add / move / delete / Google sync). */

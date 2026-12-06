@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, BookOpen, CalendarCheck2, CalendarRange, ChevronLeft, ChevronRight, Clock3, Download, GraduationCap, Layers, ListOrdered, Plus, RefreshCw, Search, X, type LucideIcon } from "lucide-react"
+import { AlertTriangle, BookOpen, CalendarCheck2, CalendarDays, CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, Clock3, Download, GraduationCap, Layers, ListOrdered, Plus, RefreshCw, Search, X, type LucideIcon } from "lucide-react"
 import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
-import { SchedCatalogProvider, useSchedCatalog } from "./catalog"
+import { SchedCatalogProvider, isEvent, useSchedCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
-import { firstName, useSemester, useUser } from "@/components/shared/user"
+import { firstName, parseDay, useSemester, useSemesterDates, useUser } from "@/components/shared/user"
 import { useBackend } from "@/components/shared/backend"
 import { useGoogle } from "@/components/shared/google"
 import { useScheduleStats } from "./use-stats"
@@ -23,12 +23,15 @@ import { SessionForm, blankDraft, type Draft } from "./session-form"
 import { NextClassPopover } from "./up-next"
 import { useNow } from "@/hooks/use-now"
 import { WeekGrid } from "./week-grid"
+import { MonthView } from "./month-view"
+import { useTaskWorkspace } from "@/features/tasks/workspace"
 import {
   DAYS,
   DAYS_SHORT,
-  GRID_END,
+  DAY_END,
   INITIAL_SESSIONS,
-  SEMESTER_WEEKS,
+  MONTHS_LONG,
+  WEEK,
   addDays,
   clockOf,
   conflictIds,
@@ -36,18 +39,22 @@ import {
   fmt,
   fmtWeekRange,
   mondayOf,
-  semesterWeek,
+  isoDay,
+  sameDay,
   type DayIndex,
   type Session,
 } from "./data"
 
-type ApiSession = Omit<Session, "note" | "fresh"> & { note: string | null }
-const fromApi = (r: ApiSession): Session => ({ ...r, note: r.note ?? undefined, reminder: r.reminder as Session["reminder"] })
-const toApi = ({ subject, type, day, start, end, room, note, reminder, synced }: Session) => ({ subject, type, day, start, end, room, note: note ?? null, reminder, synced })
+type ApiSession = Omit<Session, "note" | "fresh" | "subject" | "title" | "tone"> & { note: string | null; subject: string | null; title: string | null; tone: Session["tone"] | null }
+const fromApi = (r: ApiSession): Session => ({ ...r, subject: r.subject ?? "", title: r.title ?? undefined, tone: r.tone ?? undefined, note: r.note ?? undefined, reminder: r.reminder as Session["reminder"] })
+/** a kegiatan (bukan jadwal kuliah) goes out as subject null + its own title & tone */
+const toApi = ({ subject, title, tone, type, day, start, end, room, note, reminder, synced }: Session) =>
+  subject ? { subject, type, day, start, end, room, note: note ?? null, reminder, synced } : { subject: null, title, tone, type, day, start, end, room, note: note ?? null, reminder, synced }
 
-type View = "minggu" | "hari" | "matkul"
+type View = "minggu" | "bulan" | "hari" | "matkul"
 const VIEWS: { key: View; label: string; icon: LucideIcon }[] = [
   { key: "minggu", label: "Minggu", icon: CalendarRange },
+  { key: "bulan", label: "Bulan", icon: CalendarDays },
   { key: "hari", label: "Hari", icon: ListOrdered },
   { key: "matkul", label: "Matkul", icon: BookOpen },
 ]
@@ -63,13 +70,18 @@ export function SchedulePage() {
 function Schedule() {
   const { user } = useUser()
   const sem = useSemester()
-  const { course, courses } = useSchedCatalog()
+  // masa perkuliahan (Pengaturan → Akademik): "Minggu ke-X dari Y", libur outside it
+  const term = useSemesterDates()
+  const { course, courses, ofSession } = useSchedCatalog()
   const { ready } = useIntro()
   const toast = useToast()
+  // tugas: deadlines on the week grid, click → the same task drawer as on /tugas
+  const taskWs = useTaskWorkspace()
   const now = useNow()
   const { list: sessions, setList: setSessions, mutate, reload } = useRemoteList<ApiSession, Session>("/api/sessions", INITIAL_SESSIONS, fromApi, { waitForServer: true })
   const [view, setView] = useState<View>("minggu")
-  const [offset, setOffset] = useState(0)
+  /** date being looked at (week / month around it); null = today. Any week or month, no limit. */
+  const [cursor, setCursor] = useState<Date | null>(null)
   const [day, setDay] = useState<DayIndex>(0)
   const [subject, setSubject] = useState<string | "all">("all")
   const [q, setQ] = useState("")
@@ -89,7 +101,7 @@ function Schedule() {
   useEffect(() => {
     const t = setTimeout(() => {
       const d = dayIndexOf(new Date())
-      setDay((d > 5 ? 0 : d) as DayIndex)
+      setDay(d as DayIndex)
       if (window.matchMedia("(max-width: 767px)").matches) setView("hari")
     }, 0)
     return () => clearTimeout(t)
@@ -118,10 +130,26 @@ function Schedule() {
 
   /* time */
   const clock = now ? clockOf(now) : null
-  const monday = now ? addDays(mondayOf(now), offset * 7) : null
-  const dates = monday ? [0, 1, 2, 3, 4, 5].map((i) => addDays(monday, i)) : null
-  const week = monday ? semesterWeek(monday) : 0
-  const weekClock = offset === 0 ? clock : null
+  const base = cursor ?? now
+  const monday = base ? mondayOf(base) : null
+  const dates = monday ? WEEK.map((i) => addDays(monday, i)) : null
+  const week = monday ? term.weekOf(monday) : 0
+  const isThisWeek = !!now && !!monday && sameDay(monday, mondayOf(now))
+  const isThisMonth = !!now && !!base && base.getFullYear() === now.getFullYear() && base.getMonth() === now.getMonth()
+  const atToday = view === "bulan" ? isThisMonth : isThisWeek
+  const weekClock = isThisWeek ? clock : null
+  /** per weekday column: the date is outside the masa perkuliahan → libur, no kuliah shown */
+  const off = dates ? dates.map((d) => !term.contains(d)) : undefined
+  const onCampus = (s: Session) => !off?.[s.day]
+  const step = (dir: 1 | -1) => {
+    if (!base) return
+    setCursor(view === "bulan" ? new Date(base.getFullYear(), base.getMonth() + dir, 1) : addDays(base, dir * 7))
+  }
+  const goTo = (d: Date, toView?: View) => {
+    setCursor(now && sameDay(d, now) ? null : d)
+    setDay(dayIndexOf(d) as DayIndex)
+    if (toView) setView(toView)
+  }
 
   /* derived */
   const conflicts = useMemo(() => conflictIds(sessions), [sessions])
@@ -129,12 +157,13 @@ function Schedule() {
   const match = (s: Session) => {
     if (subject !== "all" && s.subject !== subject) return false
     if (!query) return true
-    const c = course(s.subject)
-    return [c.name, course(s.subject).short, c.code, c.lecturer, s.room, s.type, DAYS[s.day]].some((v) => v.toLowerCase().includes(query))
+    const c = ofSession(s)
+    return [c.name, c.short, c.code, c.lecturer, s.room, s.type, DAYS[s.day]].some((v) => v.toLowerCase().includes(query))
   }
   const filtered = sessions.filter(match)
   const filtering = subject !== "all" || !!query
   const usedSubjects = courses.filter((c) => sessions.some((s) => s.subject === c.key)).map((c) => c.key)
+  const hasEvents = sessions.some(isEvent)
   const detail = sessions.find((s) => s.id === detailId) ?? null
 
   // the stat cards come from the backend (app/routers/schedule.py); highlighting clashes in the grid stays here
@@ -150,7 +179,7 @@ function Schedule() {
       if (msg) toast({ tone: "sync", ...msg })
     }, 1100)
   }
-  const openAdd = (p: Partial<Draft> = {}) => setDraft(blankDraft({ day: view === "hari" ? day : clock && clock.day <= 5 ? (clock.day as DayIndex) : 0, ...p }))
+  const openAdd = (p: Partial<Draft> = {}) => setDraft(blankDraft({ day: view === "hari" ? day : clock ? (clock.day as DayIndex) : 0, ...p }))
   const save = (d: Draft) => {
     const editing = !!d.id
     const id = d.id ?? `tmp-${++tmpSeq.current}`
@@ -166,14 +195,14 @@ function Schedule() {
     setDraft(null)
     if (view === "hari") setDay(s.day)
     if (subject !== "all" && subject !== s.subject) setSubject("all")
-    toast({ tone: "success", title: editing ? "Jadwal diperbarui" : "Jadwal ditambahkan", desc: `${course(s.subject).name} · ${DAYS[s.day]} ${fmt(s.start)}–${fmt(s.end)}` })
-    if (s.synced) setTimeout(() => pulseSync({ title: "Google Calendar tersinkron", desc: `“${course(s.subject).name}” muncul berulang tiap ${DAYS[s.day]}.` }), 600)
+    toast({ tone: "success", title: editing ? "Jadwal diperbarui" : "Jadwal ditambahkan", desc: `${ofSession(s).name} · ${DAYS[s.day]} ${fmt(s.start)}–${fmt(s.end)}` })
+    if (s.synced) setTimeout(() => pulseSync({ title: "Google Calendar tersinkron", desc: `“${ofSession(s).name}” muncul berulang tiap ${DAYS[s.day]}.` }), 600)
     setTimeout(() => setSessions((l) => l.map((x) => (x.fresh ? { ...x, fresh: false } : x))), 3200)
   }
   const remove = (s: Session) => {
     setDetailId(null)
     mutate((l) => l.filter((x) => x.id !== s.id), () => api(`/api/sessions/${s.id}`, { method: "DELETE" }))
-    toast({ tone: "info", title: "Jadwal dihapus", desc: `${course(s.subject).name} (${s.type}) ${DAYS[s.day]} ${fmt(s.start)}${s.synced ? " — juga dihapus dari Google Calendar." : "."}` })
+    toast({ tone: "info", title: "Jadwal dihapus", desc: `${ofSession(s).name} (${s.type}) ${DAYS[s.day]} ${fmt(s.start)}${s.synced ? " — juga dihapus dari Google Calendar." : "."}` })
   }
   const update = (id: string, patch: Partial<Session>) => {
     mutate((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)), () => api<ApiSession>(`/api/sessions/${id}`, { method: "PATCH", json: patch }), fromRow)
@@ -228,7 +257,7 @@ function Schedule() {
   }
   const focusGap = (gap: number, after: Session) => {
     const n = Math.max(1, Math.floor(gap / 30))
-    toast({ tone: "info", title: "Sesi fokus dijadwalkan", desc: `${n}× Pomodoro 25 menit mulai ${fmt(after.end + 5)}, setelah ${course(after.subject).short}.` })
+    toast({ tone: "info", title: "Sesi fokus dijadwalkan", desc: `${n}× Pomodoro 25 menit mulai ${fmt(after.end + 5)}, setelah ${ofSession(after).short}.` })
   }
   const showFirstClash = () => {
     const s = sessions.find((x) => conflicts.has(x.id))
@@ -291,6 +320,7 @@ function Schedule() {
             <p className="num relative z-10 mt-4 flex flex-wrap gap-1.5 text-[11px] whitespace-nowrap">
               <span className="rounded-pill bg-mk-violet/12 px-2 py-0.5 font-semibold text-mk-violet">{stats.kuliah} kuliah</span>
               <span className="rounded-pill bg-muted px-2 py-0.5 font-semibold text-body">{stats.other} praktikum &amp; tutorial</span>
+              {stats.events > 0 && <span className="rounded-pill bg-mk-amber/12 px-2 py-0.5 font-semibold text-mk-amber">+{stats.events} kegiatan lain</span>}
             </p>
           </SpotlightCard>
         </motion.div>
@@ -326,7 +356,7 @@ function Schedule() {
           <SpotlightCard className="h-full p-5">
             <Stat icon={CalendarCheck2} label={gLive && !calConnected ? "Google Calendar belum terhubung" : "Tersinkron ke Google Calendar"} tone="emerald" live={syncing ? "Menyinkron" : gLive && !calConnected ? undefined : "Dua arah"}>
               <CountUp to={gLive && calConnected ? stats.linked : stats.synced} />
-              <span className="num text-lg text-subtle">/{stats.count}</span>
+              <span className="num text-lg text-subtle">/{stats.count + stats.events}</span>
             </Stat>
             <AnimatePresence mode="wait" initial={false}>
               {clashPairs ? (
@@ -349,34 +379,51 @@ function Schedule() {
         <Reveal className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 id="sched-title" className="text-2xl font-bold tracking-tight text-strong sm:text-[1.7rem]">
-              {week >= 1 && week <= SEMESTER_WEEKS ? (
+              {view === "bulan" && base ? (
                 <>
-                  Minggu ke-<span className="num">{week}</span> <span className="font-serif font-normal italic text-brand dark:text-glow">dari {SEMESTER_WEEKS}</span>
+                  {MONTHS_LONG[base.getMonth()]} <span className="num font-serif font-normal italic text-brand dark:text-glow">{base.getFullYear()}</span>
                 </>
+              ) : week >= 1 && week <= term.weeks ? (
+                <>
+                  Minggu ke-<span className="num">{week}</span> <span className="font-serif font-normal italic text-brand dark:text-glow">dari {term.weeks}</span>
+                </>
+              ) : week < 1 ? (
+                "Sebelum masa kuliah"
               ) : (
-                "Di luar masa kuliah"
+                "Libur semester"
               )}
             </h2>
             <div className="mt-1.5 flex items-center gap-3">
-              <p className="num text-sm text-subtle">{monday ? fmtWeekRange(monday, sessions.some((s) => s.day === 5) ? 6 : 5) : "Memuat tanggal…"}</p>
+              <p className="num text-sm text-subtle">{!monday ? "Memuat tanggal…" : view === "bulan" ? (week >= 1 && week <= term.weeks ? `Minggu ke-${week} dari ${term.weeks} · masa kuliah` : "Di luar masa kuliah") : fmtWeekRange(monday, 7)}</p>
               <div className="hidden h-1 w-28 overflow-hidden rounded-full bg-line sm:block" aria-hidden>
-                <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" animate={{ width: `${(Math.min(Math.max(week, 0), SEMESTER_WEEKS) / SEMESTER_WEEKS) * 100}%` }} transition={{ duration: 0.8, ease: EASE }} />
+                <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" animate={{ width: `${(Math.min(Math.max(week, 0), term.weeks) / term.weeks) * 100}%` }} transition={{ duration: 0.8, ease: EASE }} />
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1">
-              <IconBtn label="Minggu sebelumnya" onClick={() => setOffset((o) => o - 1)} disabled={!now || week <= 1}>
+              <IconBtn label={view === "bulan" ? "Bulan sebelumnya" : "Minggu sebelumnya"} onClick={() => step(-1)} disabled={!now}>
                 <ChevronLeft className="size-4" />
               </IconBtn>
-              <motion.button whileTap={{ scale: 0.94 }} onClick={() => setOffset(0)} disabled={offset === 0} className={cn("h-8 rounded-pill px-3 text-xs font-semibold transition-colors", offset === 0 ? "text-subtle" : "bg-brand-soft text-brand dark:text-glow")}>
-                Minggu ini
+              <motion.button whileTap={{ scale: 0.94 }} onClick={() => now && goTo(now)} disabled={atToday} className={cn("h-8 rounded-pill px-3 text-xs font-semibold whitespace-nowrap transition-colors", atToday ? "text-subtle" : "bg-brand-soft text-brand dark:text-glow")}>
+                {view === "bulan" ? "Bulan ini" : "Minggu ini"}
               </motion.button>
-              <IconBtn label="Minggu berikutnya" onClick={() => setOffset((o) => o + 1)} disabled={!now || week >= SEMESTER_WEEKS}>
+              <IconBtn label={view === "bulan" ? "Bulan berikutnya" : "Minggu berikutnya"} onClick={() => step(1)} disabled={!now}>
                 <ChevronRight className="size-4" />
               </IconBtn>
             </div>
+            <label className="relative flex h-10 items-center gap-1.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong transition-colors focus-within:border-brand hover:border-brand/40" title="Lompat ke tanggal">
+              <CalendarDays className="size-3.5 text-brand dark:text-glow" />
+              <span className="hidden sm:inline">Pilih tanggal</span>
+              <input
+                type="date"
+                aria-label="Lompat ke tanggal"
+                value={base ? isoDay(base) : ""}
+                onChange={(e) => e.target.value && goTo(parseDay(e.target.value))}
+                className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:light] dark:[color-scheme:dark]"
+              />
+            </label>
             <div role="tablist" aria-label="Tampilan jadwal" className="flex items-center gap-1 rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1">
               {VIEWS.map((v) => {
                 const Icon = v.icon
@@ -423,6 +470,11 @@ function Schedule() {
                 {course(k).short}
               </Chip>
             ))}
+            {hasEvents && (
+              <Chip on={subject === ""} onClick={() => setSubject(subject === "" ? "all" : "")}>
+                <CalendarHeart className="size-3.5" /> Kegiatan lain
+              </Chip>
+            )}
           </div>
           <motion.button whileTap={{ scale: 0.95 }} onClick={syncCalendar} disabled={syncing} className="flex h-9 shrink-0 items-center gap-2 self-start rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong hover:border-brand/40 lg:self-auto">
             <motion.span animate={syncing ? { rotate: 360 } : { rotate: 0 }} transition={syncing ? { repeat: Infinity, duration: 0.8, ease: "linear" } : { duration: 0 }}>
@@ -452,13 +504,19 @@ function Schedule() {
                   dates={dates}
                   clock={weekClock}
                   onSelect={(s) => setDetailId(s.id)}
-                  onSlot={(d, start) => openAdd({ day: d, start, end: Math.min(start + 100, GRID_END) })}
+                  onSlot={(d, start) => openAdd({ day: d, start, end: Math.min(start + 100, DAY_END) })}
+                  tasks={taskWs.tasks}
+                  onTask={(t) => taskWs.openTask(t)}
+                  off={off}
                 />
+              )}
+              {view === "bulan" && base && (
+                <MonthView month={base} sessions={sessions} match={match} tasks={taskWs.tasks} today={now} semester={term} onDay={(d) => goTo(d, "hari")} onTask={(t) => taskWs.openTask(t)} />
               )}
               {view === "hari" && (
                 <DayAgenda
-                  sessions={filtered}
-                  allSessions={sessions}
+                  sessions={filtered.filter(onCampus)}
+                  allSessions={sessions.filter(onCampus)}
                   conflicts={conflicts}
                   day={day}
                   setDay={setDay}
@@ -469,7 +527,7 @@ function Schedule() {
                   onFocus={focusGap}
                 />
               )}
-              {view === "matkul" && <CourseList sessions={filtered} conflicts={conflicts} week={week} onSelect={(s) => setDetailId(s.id)} />}
+              {view === "matkul" && <CourseList sessions={filtered} conflicts={conflicts} week={week} weeks={term.weeks} onSelect={(s) => setDetailId(s.id)} />}
             </motion.div>
           </AnimatePresence>
         </Reveal>
@@ -480,6 +538,7 @@ function Schedule() {
 
       <SessionDrawer session={detail} open={!!detail} sessions={sessions} clock={weekClock} onClose={() => setDetailId(null)} onEdit={edit} onDelete={remove} onUpdate={update} />
       <SessionForm draft={draft} sessions={sessions} onClose={() => setDraft(null)} onSave={save} />
+      {taskWs.elements}
     </>
   )
 }

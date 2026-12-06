@@ -6,11 +6,11 @@ an event to another time/day or edits the location in Google Calendar, Trackadem
 Scope: calendar.app.created (only the calendar Trackademia made).
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from django.conf import settings
 from django.utils import timezone
 
+from core.academic import first_weekday, semester_range
 from core.timeutil import WIB, aware
 from schedule.models import ClassSession
 from tasks.models import Task
@@ -40,29 +40,30 @@ def calendar_url(calendar_id: str | None) -> str | None:
     return f"https://calendar.google.com/calendar/r?cid={calendar_id}" if calendar_id else None
 
 
-def _local(day_offset: int, minutes: int) -> str:
-    d = settings.SEMESTER_START + timedelta(days=day_offset)
+def _local(start: date, weekday: int, minutes: int) -> str:
+    d = first_weekday(start, weekday)
     return f"{d:%Y-%m-%d}T{minutes // 60:02d}:{minutes % 60:02d}:00"
 
 
-def semester_until_utc() -> datetime:
-    """23.59 WIB on the last day of the semester, in UTC (RRULE UNTIL)."""
-    last = settings.SEMESTER_START + timedelta(days=settings.SEMESTER_WEEKS * 7 - 1)
+def semester_until_utc(last: date | None = None) -> datetime:
+    """23.59 WIB on the last day of the masa perkuliahan, in UTC (RRULE UNTIL)."""
+    last = last or semester_range()[1]
     return datetime(last.year, last.month, last.day, 23, 59, tzinfo=WIB).astimezone(UTC)
 
 
 def event_body(s: ClassSession) -> dict:
     c = s.course
-    details = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x)
+    first, last = s.user.semester_dates
+    details = " · ".join(x for x in (c.code, c.klass, c.lecturer) if x) if c else ""
     return {
-        "summary": f"{c.full_name or c.name} ({s.type})",
+        "summary": s.summary,
         "location": s.room,
         "description": "\n".join(x for x in (details, s.note, "Dikelola Trackademia — ubah jam di sini, Trackademia ikut menyesuaikan.") if x),
-        "start": {"dateTime": _local(s.day, s.start), "timeZone": TZ_NAME},
-        "end": {"dateTime": _local(s.day, s.end), "timeZone": TZ_NAME},
-        "recurrence": [f"RRULE:FREQ=WEEKLY;UNTIL={semester_until_utc():%Y%m%dT%H%M%SZ}"],
+        "start": {"dateTime": _local(first, s.day, s.start), "timeZone": TZ_NAME},
+        "end": {"dateTime": _local(first, s.day, s.end), "timeZone": TZ_NAME},
+        "recurrence": [f"RRULE:FREQ=WEEKLY;UNTIL={semester_until_utc(last):%Y%m%dT%H%M%SZ}"],
         "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": s.reminder}] if s.reminder else []},
-        "colorId": TONE_COLOR.get(c.tone, "9"),
+        "colorId": TONE_COLOR.get(s.color, "9"),
         "extendedProperties": {"private": {"trackademiaSessionId": s.id}},
     }
 
@@ -179,8 +180,8 @@ def pull(g: GoogleClient, acct: GoogleAccount) -> dict:
             continue
         day = start.weekday()
         new_start, new_end = start.hour * 60 + start.minute, end.hour * 60 + end.minute
-        if day > 5 or end.date() != start.date() or new_end <= new_start:
-            skipped += 1  # Minggu / lewat tengah malam — tidak didukung jadwal mingguan
+        if end.date() != start.date() or new_end <= new_start:
+            skipped += 1  # lewat tengah malam — tidak didukung jadwal mingguan
             continue
         room = (ev.get("location") or s.room).strip()[:120] or s.room
         if (s.day, s.start, s.end, s.room) != (day, new_start, new_end, room):

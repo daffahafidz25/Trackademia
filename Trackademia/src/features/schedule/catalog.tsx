@@ -2,10 +2,10 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { useRemoteList } from "@/components/shared/backend"
-import { useCourses, validateName, type CourseMeta, type Result, type Tone } from "@/components/shared/courses"
+import { toneVar, useCourses, validateName, type CourseMeta, type Result, type Tone } from "@/components/shared/courses"
 import { api } from "@/lib/api"
 import type { SubjectKey } from "@/components/shared/primitives"
-import { CLASS_TYPES, COURSES } from "./data"
+import { CLASS_TYPES, COURSES, type Session } from "./data"
 
 /** A mata kuliah as Jadwal Kuliah sees it: shared catalog entry + academic details (defaults filled in). */
 export type SchedCourse = {
@@ -20,12 +20,16 @@ export type SchedCourse = {
   lecturer: string
   klass: string
   custom?: boolean
+  /** a kegiatan (bukan jadwal kuliah): name + color of its own, no matkul behind it */
+  event?: boolean
 }
 export type ClassTypeDef = { name: string; custom?: boolean }
 
 type Ctx = {
   courses: SchedCourse[]
   course: (key: string) => SchedCourse
+  /** label + color of a session: its matkul, or the kegiatan's own name & tone */
+  ofSession: (s: Pick<Session, "subject" | "title" | "tone">) => SchedCourse
   types: ClassTypeDef[]
   addCourse: (c: CourseMeta & { name: string; tone: Tone }) => Result
   removeCourse: (key: string) => void
@@ -46,6 +50,10 @@ const fromApi = (t: ApiClassType): ClassTypeDef => ({ name: t.name, custom: !t.i
 
 /** "CSGE601012 · Kelas B" — skips details a custom matkul doesn't have. */
 export const courseLine = (c: SchedCourse, ...extra: (string | false | undefined)[]) => [c.code, c.klass, ...extra].filter(Boolean).join(" · ")
+
+export const EVENT_TYPE = "Kegiatan"
+export const isEvent = (s: Pick<Session, "subject">) => !s.subject
+const eventLabel = (title = "Kegiatan", tone: Tone = "cobalt"): SchedCourse => ({ key: "", short: title, name: title, color: toneVar(tone), code: "", sks: 0, lecturer: "", klass: "", event: true })
 
 export function SchedCatalogProvider({ children }: { children: ReactNode }) {
   const { courses: shared, courseOf, addCourse, removeCourse } = useCourses()
@@ -70,6 +78,7 @@ export function SchedCatalogProvider({ children }: { children: ReactNode }) {
     return {
       courses: shared.map((c) => resolve(c.key)),
       course: resolve,
+      ofSession: (s) => (s.subject ? resolve(s.subject) : eventLabel(s.title, s.tone)),
       types,
       addCourse,
       removeCourse,
