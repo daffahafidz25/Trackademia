@@ -16,6 +16,8 @@ class Task(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tasks")
     course = models.ForeignKey("catalog.Course", on_delete=models.PROTECT, null=True, blank=True, related_name="tasks", verbose_name="mata kuliah")
     title = models.CharField("judul", max_length=200)
+    #: catatan bebas (opsional), baris baru dipertahankan
+    description = models.TextField("deskripsi", blank=True, default="", db_default="")
     #: 0 = Mudah, 1 = Sedang, 2 = Sulit
     level = models.IntegerField("kesulitan", default=1, choices=LEVEL_CHOICES)
     deadline = models.DateTimeField(db_index=True)

@@ -93,3 +93,14 @@ def test_reminders_and_notifications(client):
 def test_deadline_offset_is_normalised_to_utc(client):
     t = new_task(client, deadline="2026-12-01T09:00:00+07:00")
     assert t["deadline"].startswith("2026-12-01T02:00:00")
+
+
+def test_optional_description(client):
+    # tanpa deskripsi → string kosong
+    assert new_task(client)["description"] == ""
+    # baris baru dipertahankan, spasi di ujung & baris kosong berlebih dirapikan
+    t = new_task(client, description="  Kerjakan bab 2  \r\n\r\n\r\n- pakai template dosen  ")
+    assert t["description"] == "Kerjakan bab 2\n\n- pakai template dosen"
+    body = {k: t[k] for k in ("title", "subject", "level", "deadline", "reminder", "subtasks")}
+    assert client.put(f"/api/tasks/{t['id']}", json=body | {"description": ""}).json()["description"] == ""
+    assert client.post("/api/tasks", json=body | {"description": "x" * 2001}).status_code == 422

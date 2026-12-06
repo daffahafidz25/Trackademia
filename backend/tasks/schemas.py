@@ -1,5 +1,6 @@
 """Tugas, pengingat, notifikasi, dashboard bodies."""
 
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -29,9 +30,23 @@ class AttachmentOut(Model):
     size_kb: int
 
 
+MAX_DESCRIPTION = 2000
+
+
+def tidy_description(v: str | None) -> str:
+    """Optional multi-line text: trims each line, keeps at most one blank line in a row ("" = none)."""
+    v = "\n".join(line.rstrip() for line in (v or "").replace("\r\n", "\n").split("\n"))
+    v = re.sub(r"\n{3,}", "\n\n", v).strip()
+    if len(v) > MAX_DESCRIPTION:
+        raise ValueError(f"Deskripsi maksimal {MAX_DESCRIPTION} karakter.")
+    return v
+
+
 class TaskOut(Model):
     id: str
     title: str
+    #: deskripsi opsional ("" = kosong)
+    description: str = ""
     subject: str | None
     level: int
     deadline: datetime
@@ -47,6 +62,7 @@ class TaskOut(Model):
 
 class TaskIn(Model):
     title: Annotated[str, Field(min_length=1, max_length=200)]
+    description: str | None = None
     subject: str | None = None
     level: Annotated[int, Field(ge=0, le=2)] = 1
     deadline: datetime
@@ -60,6 +76,11 @@ class TaskIn(Model):
         if not v:
             raise ValueError("Judul tugas wajib diisi.")
         return v
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, v: str | None) -> str:
+        return tidy_description(v)
 
 
 class ReminderIO(Model):

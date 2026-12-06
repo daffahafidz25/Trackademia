@@ -13,6 +13,8 @@ export type Attachment = {
 export type Task = {
   id: string
   title: string
+  /** catatan bebas (opsional); baris baru dipertahankan */
+  description?: string
   /** course key (shared catalog) or null */
   subject: string | null
   level: 0 | 1 | 2
@@ -39,8 +41,10 @@ export const fromApi = (t: ApiTask): Task => ({
   doneAt: t.doneAt ? new Date(t.doneAt).getTime() : null,
   nextReminder: t.nextReminder ? new Date(t.nextReminder).getTime() : null,
 })
+export const MAX_DESCRIPTION = 2000
 export const toApi = (t: Task) => ({
   title: t.title,
+  description: t.description?.trim() ?? "",
   subject: t.subject,
   level: t.level,
   deadline: new Date(t.deadline).toISOString(),

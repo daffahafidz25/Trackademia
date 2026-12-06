@@ -193,6 +193,7 @@ function TaskRow({ task: t, now, color, subjectName, onOpen }: { task: Task; now
           <span className="size-1.5 rounded-full" style={{ background: color }} /> {subjectName}
         </span>
         <span className={cn("mt-0.5 block truncate text-sm font-semibold", p === 100 ? "text-subtle line-through" : "text-strong")}>{t.title}</span>
+        {t.description && <span className="mt-0.5 block truncate text-xs text-subtle">{t.description.split("\n")[0]}</span>}
         {t.attachments.length > 0 && (
           <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-subtle">
             <Paperclip className="size-3" /> {t.attachments.length} lampiran

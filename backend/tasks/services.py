@@ -27,7 +27,7 @@ ATTACH_TYPE = ("Tugas", "violet")
 SOON = timedelta(days=7)
 CRLF = "\r\n"  # RFC 4180 line endings
 BOM = "﻿"  # lets Excel detect UTF-8
-CSV_HEADER = ["Judul", "Mata kuliah", "Kesulitan", "Deadline (WIB)", "Progres (%)", "Sub-tugas selesai", "Status"]
+CSV_HEADER = ["Judul", "Deskripsi", "Mata kuliah", "Kesulitan", "Deadline (WIB)", "Progres (%)", "Sub-tugas selesai", "Status"]
 
 
 def tasks_of(user: User) -> QuerySet[Task]:
@@ -122,6 +122,7 @@ def to_out(t: Task, offsets: list[int] | None = None) -> TaskOut:
     return TaskOut(
         id=t.id,
         title=t.title,
+        description=t.description,
         subject=t.course.key if t.course else None,
         level=t.level,
         deadline=aware(t.deadline),
@@ -143,6 +144,7 @@ def utc(dt: datetime) -> datetime:
 def apply(user: User, t: Task, body: TaskIn) -> None:
     """Copy the form onto the task and replace its sub-tasks (the task must be saved first)."""
     t.title, t.level, t.reminder = body.title, body.level, body.reminder
+    t.description = body.description or ""
     t.deadline = utc(body.deadline)
     t.course = course_by_key(user, body.subject) if body.subject else None
     t.save()
@@ -185,6 +187,7 @@ def export_csv(tasks: list[Task], now: datetime) -> str:
         subs = list(t.subtasks.all())
         w.writerow([
             t.title,
+            t.description,
             t.course.name if t.course else "",
             LEVELS[t.level],
             aware(t.deadline).astimezone(WIB).strftime("%d/%m/%Y %H.%M"),

@@ -110,7 +110,7 @@ def task_body(t: Task) -> dict:
     start = end - timedelta(minutes=15)
     return {
         "summary": f"Deadline: {t.title}",
-        "description": "Deadline Trackademia berada pada akhir acara ini.",
+        "description": (f"{t.description}\n\n" if t.description else "") + "Deadline Trackademia berada pada akhir acara ini.",
         "start": {"dateTime": start.isoformat(), "timeZone": TZ_NAME},
         "end": {"dateTime": end.isoformat(), "timeZone": TZ_NAME},
         "extendedProperties": {"private": {"trackademiaTaskId": t.id}},

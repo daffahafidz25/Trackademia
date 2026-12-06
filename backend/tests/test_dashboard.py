@@ -83,11 +83,11 @@ def test_export_tasks_csv(client):
     text = r.content.decode("utf-8")
     assert text.startswith("﻿") and "\r\n" in text
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
-    assert rows[0] == ["Judul", "Mata kuliah", "Kesulitan", "Deadline (WIB)", "Progres (%)", "Sub-tugas selesai", "Status"]
+    assert rows[0] == ["Judul", "Deskripsi", "Mata kuliah", "Kesulitan", "Deadline (WIB)", "Progres (%)", "Sub-tugas selesai", "Status"]
     by_title = {row[0]: row for row in rows[1:]}
     late = by_title['Esai "Etika", revisi']  # quotes & commas survive the round-trip
-    assert late[1] == "Basis Data" and late[2] == "Mudah" and late[4] == "0" and late[5] == "0/2" and late[6] == "Terlambat"
+    assert late[1] == "" and late[2] == "Basis Data" and late[3] == "Mudah" and late[5] == "0" and late[6] == "0/2" and late[7] == "Terlambat"
     done = by_title["Kuis graf"]
-    assert done[1] == "" and done[4] == "100" and done[5] == "2/2" and done[6] == "Selesai"
+    assert done[2] == "" and done[5] == "100" and done[6] == "2/2" and done[7] == "Selesai"
     # deadline shown in WIB, e.g. 07/12/2026 21.30
-    assert len(late[3]) == 16 and late[3][2] == "/" and late[3][13] == "."
+    assert len(late[4]) == 16 and late[4][2] == "/" and late[4][13] == "."

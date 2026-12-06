@@ -48,7 +48,7 @@ class TaskAdmin(admin.ModelAdmin):
     inlines = (SubtaskInline,)
     actions = ("mark_done", "mark_open")
     fieldsets = (
-        (None, {"fields": ("id", "user", "title", "course", "level")}),
+        (None, {"fields": ("id", "user", "title", "description", "course", "level")}),
         ("Deadline & pengingat", {"fields": ("deadline", "reminder", "done_at")}),
         ("Google Calendar", {"fields": ("gcal_event_id", "gcal_pending", "created_at"), "classes": ("collapse",)}),
     )

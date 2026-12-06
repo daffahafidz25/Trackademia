@@ -11,7 +11,7 @@ import { useToast } from "@/components/shared/toast"
 import { EASE } from "@/components/shared/primitives"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
-import { LEVELS, LEVEL_TONE, fmtDeadline, offsetLabel, progress, statusOf, timeLeft, type ReminderCfg, type Task } from "./data"
+import { LEVELS, LEVEL_TONE, MAX_DESCRIPTION, fmtDeadline, offsetLabel, progress, statusOf, timeLeft, type ReminderCfg, type Task } from "./data"
 
 type Props = {
   task: Task | null
@@ -80,7 +80,7 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
       return
     }
     setBusy(true)
-    const saved = await onSave({ ...next, title: next.title.trim() })
+    const saved = await onSave({ ...next, title: next.title.trim(), description: next.description?.trim() ?? "" })
     setBusy(false)
     if (saved) {
       setD(saved)
@@ -155,6 +155,7 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
             <h2 id="task-title" className="mt-1 text-2xl leading-tight font-extrabold tracking-[-0.03em] text-strong">
               {d.title}
             </h2>
+            {d.description && <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-body">{d.description}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <LevelChip level={d.level} />
               <span className={cn("num text-xs font-semibold", left.late && p < 100 ? "text-mk-rose" : "text-body")}>
@@ -187,6 +188,20 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
               {titleErr && (
                 <p role="alert" className="mt-1 text-xs font-semibold text-mk-rose">
                   Judul tugas wajib diisi.
+                </p>
+              )}
+            </Field>
+            <Field label="Deskripsi" hint="opsional">
+              <textarea
+                value={d.description ?? ""}
+                onChange={(e) => set({ description: e.target.value.slice(0, MAX_DESCRIPTION) })}
+                rows={3}
+                placeholder="mis. Kerjakan bab 2, pakai template dari dosen, kumpul lewat EMAS."
+                className="field-sizing-content max-h-60 min-h-[84px] w-full resize-y rounded-md border border-line bg-[var(--bg-surface-solid)] px-3 py-2.5 text-sm leading-relaxed text-strong outline-none placeholder:text-subtle focus:border-brand"
+              />
+              {(d.description?.length ?? 0) > MAX_DESCRIPTION - 200 && (
+                <p className="num mt-1 text-right text-[11px] text-subtle">
+                  {d.description?.length}/{MAX_DESCRIPTION}
                 </p>
               )}
             </Field>
@@ -467,10 +482,13 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-bold tracking-wide text-subtle uppercase">{label}</span>
+      <span className="mb-1.5 block text-xs font-bold tracking-wide text-subtle uppercase">
+        {label}
+        {hint && <span className="ml-1.5 font-semibold tracking-normal normal-case opacity-75">· {hint}</span>}
+      </span>
       {children}
     </label>
   )
