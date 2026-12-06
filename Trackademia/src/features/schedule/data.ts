@@ -21,6 +21,8 @@ export type Session = {
   /** kegiatan only: its own name + palette color (a kuliah takes both from its matkul) */
   title?: string
   tone?: Tone
+  /** kegiatan only: the one date it happens on ("YYYY-MM-DD"; `day` is its weekday). A kuliah repeats weekly. */
+  date?: string
   /** default ClassType or a custom jenis pertemuan */
   type: string
   day: DayIndex
@@ -115,8 +117,9 @@ export function fmtDuration(min: number) {
   return m ? `${h} j ${m} mnt` : `${h} jam`
 }
 
-export const overlaps = (a: Pick<Session, "day" | "start" | "end">, b: Pick<Session, "day" | "start" | "end">) =>
-  a.day === b.day && a.start < b.end && b.start < a.end
+export const overlaps = (a: Pick<Session, "day" | "start" | "end" | "date">, b: Pick<Session, "day" | "start" | "end" | "date">) =>
+  // two kegiatan on different dates never meet, even on the same weekday
+  !(a.date && b.date && a.date !== b.date) && a.day === b.day && a.start < b.end && b.start < a.end
 
 /** Ids of sessions that collide with at least one other session. */
 export function conflictIds(list: Session[]) {
@@ -175,6 +178,12 @@ export const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear()
 /** "2026-12-06" for <input type="date"> (local) */
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 export const fmtDate = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}`
+/** "Jumat, 11 Des 2026" for a kegiatan's date ("YYYY-MM-DD") */
+export const fmtEventDate = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number)
+  const date = new Date(y, m - 1, d)
+  return `${DAYS[(date.getDay() + 6) % 7]}, ${d} ${MONTHS[m - 1]} ${y}`
+}
 export function fmtWeekRange(monday: Date, days: number) {
   const end = addDays(monday, days - 1)
   return monday.getMonth() === end.getMonth()

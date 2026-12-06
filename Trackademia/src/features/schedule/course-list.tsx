@@ -8,16 +8,20 @@ import { INITIAL_FILES } from "@/features/my-file/data"
 import { cn } from "@/lib/utils"
 import { TypeChip } from "./day-agenda"
 import { courseLine, useSchedCatalog } from "./catalog"
-import { DAYS, fmtDuration, fmtRange, type Session } from "./data"
+import { DAYS, fmtDuration, fmtEventDate, fmtRange, type Session } from "./data"
 
 /** One card per mata kuliah: identity, weekly sessions, meeting progress, link to its files. */
-export function CourseList({ sessions, conflicts, week, weeks, onSelect }: { sessions: Session[]; conflicts: Set<string>; week: number; weeks: number; onSelect: (s: Session) => void }) {
+export function CourseList({ sessions, conflicts, week, weeks, today, onSelect }: { sessions: Session[]; conflicts: Set<string>; week: number; weeks: number; today?: string | null; onSelect: (s: Session) => void }) {
   const SEMESTER_WEEKS = weeks
   const { courses } = useSchedCatalog()
   const subjects = courses.filter((c) => sessions.some((s) => s.subject === c.key))
   const progress = Math.min(Math.max(week, 0), SEMESTER_WEEKS)
 
-  const events = sessions.filter((s) => !s.subject).sort((a, b) => a.day - b.day || a.start - b.start)
+  // kegiatan happen once: upcoming first by date, past ones after (faded)
+  const isPast = (s: Session) => !!today && !!s.date && s.date < today
+  const events = sessions
+    .filter((s) => !s.subject)
+    .sort((a, b) => Number(isPast(a)) - Number(isPast(b)) || (a.date ?? "").localeCompare(b.date ?? "") * (isPast(a) ? -1 : 1) || a.start - b.start)
 
   if (!subjects.length && !events.length) return <p className="surface rounded-xl p-10 text-center text-sm text-body">Tidak ada mata kuliah yang cocok dengan filter.</p>
 
@@ -91,15 +95,15 @@ export function CourseList({ sessions, conflicts, week, weeks, onSelect }: { ses
       })}
     </motion.div>
     )}
-    {events.length > 0 && <EventList events={events} conflicts={conflicts} onSelect={onSelect} />}
+    {events.length > 0 && <EventList events={events} conflicts={conflicts} isPast={isPast} onSelect={onSelect} />}
     </div>
   )
 }
 
 /** Kegiatan (bukan jadwal kuliah): one compact list under the matkul cards. */
-function EventList({ events, conflicts, onSelect }: { events: Session[]; conflicts: Set<string>; onSelect: (s: Session) => void }) {
+function EventList({ events, conflicts, isPast, onSelect }: { events: Session[]; conflicts: Set<string>; isPast: (s: Session) => boolean; onSelect: (s: Session) => void }) {
   const { ofSession } = useSchedCatalog()
-  const weekly = events.reduce((a, s) => a + (s.end - s.start), 0)
+  const upcoming = events.filter((s) => !isPast(s)).length
   return (
     <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.15 }} aria-label="Kegiatan lain">
       <div className="mb-3 flex items-end justify-between gap-3">
@@ -110,14 +114,15 @@ function EventList({ events, conflicts, onSelect }: { events: Session[]; conflic
           <p className="text-xs text-subtle">Bukan jadwal kuliah — tidak dihitung ke SKS.</p>
         </div>
         <span className="num shrink-0 text-[11px] text-subtle">
-          {events.length} kegiatan · {fmtDuration(weekly)}/minggu
+          {upcoming} mendatang{events.length > upcoming ? ` · ${events.length - upcoming} sudah lewat` : ""}
         </span>
       </div>
       <motion.ul variants={staggerParent(0.05)} initial="hidden" animate="show" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {events.map((s) => {
           const c = ofSession(s)
+          const past = isPast(s)
           return (
-            <motion.li key={s.id} variants={fadeUp} layout>
+            <motion.li key={s.id} variants={fadeUp} layout className={cn(past && "opacity-55")}>
               <button onClick={() => onSelect(s)} className="surface group relative flex w-full items-center gap-3 overflow-hidden rounded-lg border border-line p-3 text-left transition-colors hover:border-brand/30">
                 <span aria-hidden className="absolute inset-y-0 left-0 w-1" style={{ background: c.color }} />
                 <span className="grid size-9 shrink-0 place-items-center rounded-md" style={{ background: `color-mix(in oklab, ${c.color} 14%, transparent)`, color: c.color }}>
@@ -126,7 +131,7 @@ function EventList({ events, conflicts, onSelect }: { events: Session[]; conflic
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-strong">{c.name}</span>
                   <span className="num block truncate text-[11px] text-subtle">
-                    {DAYS[s.day]} · {fmtRange(s)} · {s.room}
+                    {s.date ? fmtEventDate(s.date) : `Tiap ${DAYS[s.day]}`} · {fmtRange(s)} · {s.room}
                   </span>
                 </span>
                 {conflicts.has(s.id) && <AlertTriangle className="size-3.5 shrink-0 text-mk-rose" aria-label="Bentrok" />}

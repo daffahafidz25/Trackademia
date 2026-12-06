@@ -7,7 +7,7 @@ import { useCourses } from "@/components/shared/courses"
 import { cn } from "@/lib/utils"
 import { isDone, type Task } from "@/features/tasks/data"
 import { useSchedCatalog } from "./catalog"
-import { DAYS, DAYS_SHORT, WEEK, addDays, dayIndexOf, fmt, mondayOf, sameDay, type Session } from "./data"
+import { DAYS, DAYS_SHORT, WEEK, addDays, dayIndexOf, fmt, isoDay, mondayOf, sameDay, type Session } from "./data"
 
 type Props = {
   /** any date in the month to show */
@@ -50,7 +50,9 @@ export function MonthView({ month, sessions, match, tasks, today, semester, onDa
           const isToday = !!today && sameDay(date, today)
           const kuliah = semester.contains(date)
           const day = dayIndexOf(date)
-          const list = kuliah ? sessions.filter((s) => s.day === day).sort((a, b) => a.start - b.start) : []
+          const iso = isoDay(date)
+          // a kuliah repeats every week inside the masa perkuliahan; a kegiatan shows only on its own date
+          const list = sessions.filter((s) => (s.date ? s.date === iso : kuliah && s.day === day)).sort((a, b) => a.start - b.start)
           const dues = tasks.filter((t) => sameDay(new Date(t.deadline), date)).sort((a, b) => a.deadline - b.deadline)
           const isStart = sameDay(date, semester.start)
           const isEnd = sameDay(date, semester.end)

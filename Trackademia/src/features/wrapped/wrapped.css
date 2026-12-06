@@ -75,6 +75,8 @@
 .sw-progress [aria-current] > span { background: color-mix(in srgb, var(--accent) 53%, transparent); }
 .sw-progress i { display: block; width: 100%; height: 100%; background: var(--accent); transform-origin: left; }
 .sw-elapsed { animation: sw-fill 11s linear both; }
+/* the progress bar is a timer, not decoration: keep its 11 s even with Pengaturan → "Kurangi animasi" */
+html[data-motion="reduce"] .sw-root .sw-elapsed { animation-duration: 11s !important; }
 .sw-load { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; }
 .sw-load .sw-heading { font-size: clamp(40px, 6vw, 95px); }
 .sw-load p { margin: 0; }

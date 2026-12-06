@@ -11,13 +11,16 @@ import { INITIAL_FILES } from "@/features/my-file/data"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 import { TypeChip } from "./day-agenda"
-import { DAYS, RELATED_TASKS, REMINDERS, fmtCountdown, fmtDuration, fmtRange, overlaps, statusOf, type Clock, type Reminder, type Session } from "./data"
+import { DAYS, RELATED_TASKS, REMINDERS, fmtCountdown, fmtDuration, fmtEventDate, fmtRange, overlaps, statusOf, type Clock, type Reminder, type Session } from "./data"
 
 type Props = {
   session: Session | null
   open: boolean
   sessions: Session[]
   clock: Clock | null
+  /** the real current clock + today's date ("YYYY-MM-DD"): a kegiatan is live only on its own date */
+  nowClock?: Clock | null
+  today?: string | null
   onClose: () => void
   onEdit: (s: Session) => void
   onDelete: (s: Session) => void
@@ -25,7 +28,7 @@ type Props = {
 }
 
 /** Slide-over detail for one class session (no page reload — Design Brief "context preservation"). */
-export function SessionDrawer({ session, open, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Props) {
+export function SessionDrawer({ session, open, sessions, clock, nowClock, today, onClose, onEdit, onDelete, onUpdate }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(open, ref, onClose)
 
@@ -42,7 +45,7 @@ export function SessionDrawer({ session, open, sessions, clock, onClose, onEdit,
             transition={{ type: "spring", stiffness: 300, damping: 34 }}
             className="surface absolute inset-y-0 right-0 flex w-full max-w-md flex-col overflow-hidden sm:inset-y-3 sm:right-3 sm:rounded-xl"
           >
-            <Body key={session.id} s={session} sessions={sessions} clock={clock} onClose={onClose} onEdit={onEdit} onDelete={onDelete} onUpdate={onUpdate} />
+            <Body key={session.id} s={session} sessions={sessions} clock={s0(session, clock, nowClock, today)} today={today} onClose={onClose} onEdit={onEdit} onDelete={onDelete} onUpdate={onUpdate} />
           </motion.div>
         </div>
       )}
@@ -50,7 +53,11 @@ export function SessionDrawer({ session, open, sessions, clock, onClose, onEdit,
   )
 }
 
-function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<Props, "session" | "open"> & { s: Session }) {
+/** a kegiatan only follows the clock on its own date */
+const s0 = (s: Session, clock: Clock | null, nowClock: Clock | null | undefined, today: string | null | undefined) =>
+  s.date ? (s.date === today ? (nowClock ?? null) : null) : clock
+
+function Body({ s, sessions, clock, today, onClose, onEdit, onDelete, onUpdate }: Omit<Props, "session" | "open"> & { s: Session }) {
   const google = useGoogle()
   const gLive = google.status !== null
   const calConnected = !!google.status?.calendar.connected
@@ -70,7 +77,9 @@ function Body({ s, sessions, clock, onClose, onEdit, onDelete, onUpdate }: Omit<
         : st === "past"
           ? { label: "Sudah selesai hari ini", tone: "emerald" }
           : { label: `Mulai dalam ${fmtCountdown(s.start - clock.min)}`, tone: "cobalt" }
-      : { label: `Setiap ${DAYS[s.day]}`, tone: "cobalt" }
+      : s.date
+        ? { label: `${fmtEventDate(s.date)}${today && s.date < today ? " · sudah lewat" : " · sekali"}`, tone: today && s.date < today ? "emerald" : "cobalt" }
+        : { label: `Setiap ${DAYS[s.day]}`, tone: "cobalt" }
 
   const item = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } } }
 

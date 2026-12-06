@@ -11,6 +11,8 @@ import { StoryScene } from "./story-scenes"
 import "./wrapped.css"
 
 const last = chapters.length - 1
+/** how long each chapter stays on screen while the story plays (matches .sw-elapsed in wrapped.css) */
+const CHAPTER_MS = 11_000
 
 function Story({ w }: { w: Wrapped }) {
   const [index, setIndex] = useState(0)
@@ -31,6 +33,25 @@ function Story({ w }: { w: Wrapped }) {
     setAmbience(true)
     change(1, !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   }, [change, setAmbience])
+
+  // Autoplay runs on a timer, not on the progress bar's animationend: with "Kurangi animasi" on, every CSS
+  // animation is cut to ~0 ms, which used to race the story straight to the last chapter.
+  const running = playing && !hidden && index > 0 && index < last
+  const left = useRef(CHAPTER_MS)
+  const since = useRef(0)
+  useEffect(() => {
+    left.current = CHAPTER_MS // every chapter starts with its full time
+  }, [index])
+  useEffect(() => {
+    if (!running) return
+    since.current = performance.now()
+    const timer = setTimeout(() => change(index + 1, true), left.current)
+    return () => {
+      clearTimeout(timer)
+      left.current = Math.max(0, left.current - (performance.now() - since.current)) // pause keeps the rest
+    }
+  }, [running, index, change])
+
   const toggle = useCallback(() => {
     if (index === 0 || index === last) start()
     else {
@@ -90,8 +111,7 @@ function Story({ w }: { w: Wrapped }) {
         {chapters.map((name, i) => <button key={name} aria-label={`Bagian ${i + 1}: ${name}`} aria-current={index === i ? "step" : undefined} onClick={() => navigate(i)}>
           <span className={i < index ? "sw-past" : ""}>{index === i && <i key={index}
             className={index === 0 || index === last ? "sw-static" : "sw-elapsed"}
-            style={{animationPlayState: playing && !hidden ? "running" : "paused"}}
-            onAnimationEnd={() => { if (playing && !hidden && index < last) change(index + 1, true) }}/>}</span>
+            style={{animationPlayState: running ? "running" : "paused"}}/>}</span>
         </button>)}
       </nav>
     </footer>

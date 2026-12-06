@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, BookPlus, CalendarHeart, Check, MapPin, Plus, Shapes, StickyNote, X } from "lucide-react"
+import { AlertTriangle, BookPlus, CalendarHeart, Check, MapPin, Plus, Repeat, Shapes, StickyNote, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { AddLabelPanel } from "@/components/shared/add-label-panel"
 import { TONES, TONE_LABEL, nextTone, toneVar, type Tone } from "@/components/shared/courses"
@@ -11,11 +11,12 @@ import { EVENT_TYPE, useSchedCatalog } from "./catalog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 import { ReminderChip, Switch } from "./session-drawer"
-import { DAY_END, DAY_START, DAYS, DAYS_SHORT, WEEK, REMINDERS, fmt, fmtDuration, fmtRange, overlaps, parseTime, type Session } from "./data"
+import { DAY_END, DAY_START, DAYS, DAYS_SHORT, WEEK, REMINDERS, fmt, fmtDuration, fmtEventDate, fmtRange, isoDay, overlaps, parseTime, type DayIndex, type Session } from "./data"
 
 export type Draft = Omit<Session, "id"> & { id?: string }
 
-export const blankDraft = (p: Partial<Draft> = {}): Draft => ({
+/** `dates` = the 7 dates of the week on screen, so a new kegiatan starts on the date that was clicked */
+export const blankDraft = (p: Partial<Draft> = {}, dates?: Date[] | null): Draft => ({
   subject: "kalkulus",
   type: "Kuliah",
   day: 0,
@@ -24,8 +25,16 @@ export const blankDraft = (p: Partial<Draft> = {}): Draft => ({
   room: "",
   reminder: 15,
   synced: true,
+  date: dates ? isoDay(dates[p.day ?? 0]) : undefined,
   ...p,
 })
+
+/** weekday (0 = Senin) of a "YYYY-MM-DD" date */
+const weekdayOf = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number)
+  return ((new Date(y, m - 1, d).getDay() + 6) % 7) as DayIndex
+}
+const ISO = /^\d{4}-\d{2}-\d{2}$/
 
 const DURATIONS = [50, 100, 150]
 const MAX_TITLE = 60
@@ -88,6 +97,17 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const [event, setEvent] = useState(!!initial.id && !initial.subject)
   const [title, setTitle] = useState(initial.title ?? "")
   const [tone, setTone] = useState<Tone>(initial.tone ?? "amber")
+  // a kegiatan happens once, on this date; a kuliah repeats every week on `d.day`
+  const [date, setDate] = useState(initial.date ?? "")
+  // "Ulangi tiap minggu": a kegiatan without a date repeats on `d.day`, like a kuliah
+  const [repeat, setRepeat] = useState(!!initial.id && !initial.subject && !initial.date)
+  const once = event && !repeat
+  const dateOk = ISO.test(date)
+  const day = once && dateOk ? weekdayOf(date) : d.day
+  const toggleRepeat = (on: boolean) => {
+    setRepeat(on)
+    if (on && dateOk) set({ day: weekdayOf(date) }) // keep the weekday of the chosen date
+  }
 
   const start = parseTime(startStr)
   const end = parseTime(endStr)
@@ -96,8 +116,9 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const hasCourse = courses.some((x) => x.key === d.subject)
   const subjectErr = event || hasCourse ? null : "Pilih mata kuliah, tambahkan lewat Matkul baru, atau aktifkan Bukan jadwal kuliah."
   const titleErr = !event ? null : !title.trim() ? "Isi nama kegiatan." : title.trim().length > MAX_TITLE ? `Nama kegiatan maksimal ${MAX_TITLE} karakter.` : null
-  const valid = !timeErr && !roomErr && !subjectErr && !titleErr
-  const probe = { day: d.day, start: Number.isNaN(start) ? 0 : start, end: Number.isNaN(end) ? 0 : end }
+  const dateErr = once && !dateOk ? "Pilih tanggal kegiatan." : null
+  const valid = !timeErr && !roomErr && !subjectErr && !titleErr && !dateErr
+  const probe = { day, date: once && dateOk ? date : undefined, start: Number.isNaN(start) ? 0 : start, end: Number.isNaN(end) ? 0 : end }
   const clashes = timeErr ? [] : sessions.filter((o) => o.id !== d.id && overlaps(o, probe))
   const rooms = Array.from(new Set(sessions.map((s) => s.room))).sort()
   const c = ofSession(d)
@@ -113,8 +134,8 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const submit = () => {
     setTouched(true)
     if (!valid) return
-    const base = { ...d, start, end, room: d.room.trim(), note: d.note?.trim() || undefined }
-    onSave(event ? { ...base, subject: "", type: EVENT_TYPE, title: title.trim(), tone } : { ...base, type: d.type === EVENT_TYPE ? (types[0]?.name ?? "Kuliah") : d.type, title: undefined, tone: undefined })
+    const base = { ...d, day, start, end, room: d.room.trim(), note: d.note?.trim() || undefined }
+    onSave(event ? { ...base, subject: "", type: EVENT_TYPE, title: title.trim(), tone, date: once ? date : undefined } : { ...base, type: d.type === EVENT_TYPE ? (types[0]?.name ?? "Kuliah") : d.type, title: undefined, tone: undefined, date: undefined })
   }
 
   return (
@@ -124,7 +145,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           <h2 id="form-title" className="text-lg font-bold tracking-tight text-strong">
             {editing ? "Ubah jadwal" : "Tambah jadwal"}
           </h2>
-          <p className="text-xs text-subtle">Berulang setiap minggu sampai akhir semester · otomatis dicek bentrok.</p>
+          <p className="text-xs text-subtle">{once ? "Kegiatan sekali pada tanggal yang dipilih" : "Berulang setiap minggu sampai akhir semester"} · otomatis dicek bentrok.</p>
         </div>
         <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} aria-label="Tutup" className="grid size-9 place-items-center rounded-pill border border-line text-strong hover:bg-muted">
           <X className="size-4" />
@@ -152,7 +173,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
             </motion.p>
           </AnimatePresence>
           <p className="mt-1 text-sm text-body">
-            {DAYS[d.day]} · <span className="num font-semibold text-strong">{timeErr ? "--:--" : fmtRange({ start, end })}</span>
+            {once ? (dateOk ? fmtEventDate(date) : "Pilih tanggal") : `Setiap ${DAYS[d.day]}`} · <span className="num font-semibold text-strong">{timeErr ? "--:--" : fmtRange({ start, end })}</span>
             {!timeErr && <span className="text-subtle"> ({fmtDuration(end - start)})</span>}
             {d.room && <span className="text-subtle"> · {d.room}</span>}
           </p>
@@ -343,7 +364,21 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
           )}
         </AnimatePresence>
 
-        <motion.fieldset variants={step}>
+        {once ? (
+        <motion.fieldset key="date" variants={step}>
+          <Legend htmlFor="event-date">Tanggal</Legend>
+          <input
+            id="event-date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            aria-invalid={!!(dateErr && touched)}
+            className={cn("mt-2 h-11 w-full rounded-md border bg-[var(--bg-surface-solid)] px-3 text-sm font-semibold text-strong outline-none focus:border-brand dark:[color-scheme:dark]", dateErr && touched ? "border-mk-rose" : "border-line")}
+          />
+          <p className={cn("mt-1.5 text-[11px]", dateErr && touched ? "text-mk-rose" : "text-subtle")}>{dateErr && touched ? dateErr : "Kegiatan hanya muncul pada tanggal ini, tidak berulang."}</p>
+        </motion.fieldset>
+        ) : (
+        <motion.fieldset key="day" variants={step}>
           <Legend>Hari</Legend>
           <div className="mt-2 grid grid-cols-7 gap-1">
             {WEEK.map((i) => (
@@ -363,6 +398,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
             ))}
           </div>
         </motion.fieldset>
+        )}
 
         <motion.fieldset variants={step}>
           <Legend>Waktu</Legend>
@@ -404,6 +440,8 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
             )}
           </AnimatePresence>
         </motion.fieldset>
+
+        {event && <RepeatCheck on={repeat} onChange={toggleRepeat} day={DAYS[day]} color={color} />}
 
         <motion.fieldset variants={step}>
           <Legend htmlFor="room">{event ? "Tempat" : "Ruang"}</Legend>
@@ -451,7 +489,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
         <motion.div variants={step} className="flex items-center gap-3 rounded-lg border border-line p-3.5">
           <div className="flex-1">
             <p className="text-sm font-semibold text-strong">Sinkron ke Google Calendar</p>
-            <p className="text-[11px] text-subtle">Acara berulang mingguan otomatis dibuat di kalendermu.</p>
+            <p className="text-[11px] text-subtle">{once ? "Acara sekali dibuat di kalendermu pada tanggalnya." : "Acara berulang mingguan otomatis dibuat di kalendermu."}</p>
           </div>
           <Switch on={d.synced} label="Sinkron ke Google Calendar" onChange={(v) => set({ synced: v })} />
         </motion.div>
@@ -498,5 +536,41 @@ function TimeField({ label, value, onChange }: { label: string; value: string; o
       <span className="text-[11px] font-semibold text-subtle">{label}</span>
       <input type="time" step={300} min={fmt(DAY_START)} max={fmt(DAY_END)} value={value} onChange={(e) => onChange(e.target.value)} className="num w-full min-w-0 bg-transparent text-base font-semibold text-strong outline-none [color-scheme:light] dark:[color-scheme:dark]" />
     </label>
+  )
+}
+
+/** "Ulangi tiap minggu" checkbox for a kegiatan (shown under Waktu) */
+function RepeatCheck({ on, onChange, day, color }: { on: boolean; onChange: (v: boolean) => void; day: string; color: string }) {
+  return (
+    <motion.label
+      variants={step}
+      className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3.5 transition-colors duration-300", on ? "border-transparent" : "border-line hover:border-brand/30")}
+      style={on ? { background: `color-mix(in oklab, ${color} 10%, var(--bg-surface-solid))`, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} 40%, transparent)` } : undefined}
+    >
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <motion.span
+        aria-hidden
+        animate={{ scale: on ? [0.8, 1.12, 1] : 1 }}
+        transition={{ duration: 0.3, ease: EASE }}
+        className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-[6px] border-2 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand/50"
+        style={{ borderColor: on ? color : "var(--text-subtle)", background: on ? color : "transparent" }}
+      >
+        <AnimatePresence>
+          {on && (
+            <motion.svg key="tick" viewBox="0 0 16 16" className="size-3.5 text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <motion.path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: EASE }} />
+            </motion.svg>
+          )}
+        </AnimatePresence>
+      </motion.span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-strong">
+          <Repeat className="size-3.5" style={{ color }} /> Ulangi tiap minggu
+        </span>
+        <span className="mt-0.5 block text-[11px] text-subtle">
+          {on ? `Oke, kegiatan ini bakal muncul tiap ${day} sampai semester kelar.` : "Centang kalau kegiatannya rutin, misal latihan UKM tiap minggu."}
+        </span>
+      </span>
+    </motion.label>
   )
 }
