@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.academic import period_label, semester_label, semester_number
+from core.academic import period_label, semester_label, semester_number
 
 
 def test_semester_starts_in_july_of_angkatan_six_months_each():

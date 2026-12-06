@@ -1,4 +1,4 @@
-/** Thin client for the Python backend (folder `backend/`, FastAPI). */
+/** Thin client for the Python backend (folder `backend/`, Django + Django Ninja). */
 
 /** Backend base URL. "/" or "" = same origin (production behind the Vercel /api proxy, see next.config.ts) —
  *  Vercel does not accept an empty env value, so set NEXT_PUBLIC_API_URL=/ there. */

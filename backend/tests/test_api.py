@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.config import settings
+from django.conf import settings
 
 PDF_2_PAGES = b"%PDF-1.4\n1 0 obj<</Type /Pages /Count 2>>endobj\n2 0 obj<</Type /Page>>endobj\n3 0 obj<</Type /Page>>endobj\n%%EOF"
 
@@ -70,7 +70,7 @@ def test_upload_download_retag_delete(client):
     assert client.patch(f"/api/files/{pdf['id']}", json={"type": "Soal Ujian"}).json()["type"] == "Soal Ujian"
     assert client.patch(f"/api/files/{pdf['id']}", json={"type": "Ngawur"}).status_code == 404
 
-    stored = list(Path(settings.upload_dir).rglob("*Slide*"))
+    stored = list(Path(settings.UPLOAD_DIR).rglob("*Slide*"))
     assert len(stored) == 1
     assert client.delete(f"/api/files/{pdf['id']}").status_code == 204
     assert not stored[0].exists()

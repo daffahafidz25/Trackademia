@@ -1,0 +1,9 @@
+{% extends "admin/login.html" %}
+{% comment %}Default admin login + a shortcut for staff who are students: the same SSO UI login as the app.{% endcomment %}
+{% block content %}
+{{ block.super }}
+<div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--hairline-color);text-align:center">
+  <p style="margin:0 0 8px;color:var(--body-quiet-color)">Staf dari mahasiswa/dosen UI?</p>
+  <a class="button" style="display:inline-block;padding:10px 16px" href="/api/auth/login?next=/admin/">Masuk dengan SSO UI</a>
+</div>
+{% endblock %}

@@ -1,17 +1,22 @@
-fastapi==0.165.0
-opentelemetry-api==1.45.3  # FastAPI 0.165 uses the positional get_logger signature
-uvicorn[standard]==0.54.0
-SQLAlchemy==2.1.9
-python-multipart==0.0.34
+# Backend Trackademia — Django + Django Ninja (sama dengan pyproject.toml, yang dibaca Vercel)
+Django==6.1.4
+django-ninja==1.8.0        # API /api/* (schema Pydantic, Swagger di /api/docs)
+django-cors-headers==4.9.0
+whitenoise==6.12.0         # file statis Django Admin tanpa server terpisah
+dj-database-url==3.1.2     # DATABASE_URL → DATABASES (SQLite lokal, Postgres/Neon di production)
 pydantic==2.14.4
-itsdangerous==2.2.0
-httpx==0.28.1
-cryptography==50.0.2
+httpx==0.28.1              # SSO UI (CAS) + Google API
+cryptography==50.0.2       # token Google terenkripsi (Fernet)
+# PostgreSQL driver (production). Local development keeps using SQLite.
+psycopg[binary]==3.3.2
 # thumbnail halaman pertama My File (PDF via pdfium, gambar via Pillow)
 pypdfium2==5.15.2
 pillow==13.0.0
-# PostgreSQL driver (production). Local development keeps using SQLite.
-psycopg[binary]==3.3.2
+tzdata==2026.6             # zona waktu Asia/Jakarta di Windows
+
+# server untuk Render / VPS (Vercel tidak memakainya)
+gunicorn==23.0.0
 
 # dev / tes
 pytest==9.2.0
+pytest-django==4.14.0

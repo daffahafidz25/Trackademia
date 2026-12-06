@@ -8,8 +8,10 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
-from app.config import settings
-from app.google import client as gclient
+from django.db import connection
+
+from integrations.google import client as gclient
+from integrations.models import GoogleAccount
 
 DRIVE = "https://www.googleapis.com/auth/drive.file"
 CAL = "https://www.googleapis.com/auth/calendar.app.created"
@@ -97,20 +99,17 @@ class FakeGoogle:
 
 
 @pytest.fixture
-def google(client):
+def google(client, settings, monkeypatch):
     fake = FakeGoogle()
-    object.__setattr__(settings, "google_client_id", "test-client")
-    object.__setattr__(settings, "google_client_secret", "test-secret")
-    gclient.transport = httpx.MockTransport(fake.handler)
-    yield fake
-    gclient.transport = None
-    object.__setattr__(settings, "google_client_id", "")
-    object.__setattr__(settings, "google_client_secret", "")
+    settings.GOOGLE_CLIENT_ID = "test-client"
+    settings.GOOGLE_CLIENT_SECRET = "test-secret"
+    monkeypatch.setattr(gclient, "transport", httpx.MockTransport(fake.handler))
+    return fake
 
 
 def connect(client, service="all"):
     r = client.get("/api/google/connect", params={"service": service, "next": "/jadwal"}, follow_redirects=False)
-    assert r.status_code == 307
+    assert r.status_code == 302
     q = parse_qs(urlparse(r.headers["location"]).query)
     return client.get("/api/google/callback", params={"code": "good-code", "state": q["state"][0]}, follow_redirects=False), q
 
@@ -122,11 +121,11 @@ def test_not_configured(client):
     assert client.post("/api/google/drive/sync").status_code == 503
 
 
-def test_connect_flow_bootstraps_drive_and_calendar(client, google, tmp_path):
+def test_connect_flow_bootstraps_drive_and_calendar(client, google):
     r, q = connect(client)
     assert q["access_type"] == ["offline"] and q["include_granted_scopes"] == ["true"]
     assert DRIVE in q["scope"][0] and CAL in q["scope"][0]
-    assert r.status_code == 307 and r.headers["location"] == "http://localhost:3000/jadwal?google=terhubung&layanan=all"
+    assert r.status_code == 302 and r.headers["location"] == "http://localhost:3000/jadwal?google=terhubung&layanan=all"
 
     st = client.get("/api/google/status").json()
     assert st["email"] == "daffa@gmail.com" and st["drive"]["connected"] and st["calendar"]["connected"]
@@ -145,8 +144,11 @@ def test_connect_flow_bootstraps_drive_and_calendar(client, google, tmp_path):
     assert all(s["gcalLinked"] == s["synced"] for s in client.get("/api/sessions").json())
 
     # tokens are encrypted at rest
-    raw = (tmp_path / "test.db").read_bytes()
-    assert b"rt-secret" not in raw and b"at-secret" not in raw
+    with connection.cursor() as cur:
+        cur.execute("SELECT access_token_enc, refresh_token_enc FROM google_accounts")
+        raw = " ".join(str(v) for row in cur.fetchall() for v in row)
+    assert raw and "rt-secret" not in raw and "at-secret" not in raw
+    assert gclient.decrypt(GoogleAccount.objects.get().refresh_token_enc) == "rt-secret"
 
 
 def test_bad_state_and_user_cancel(client, google):
@@ -230,17 +232,11 @@ def test_pull_applies_changes_made_in_google_calendar(client, google):
 
 def test_expired_token_is_refreshed(client, google):
     connect(client, "drive")
-    from app.models import GoogleAccount
-
-    db = next(iter(client.app.dependency_overrides.values()))()
-    session = next(db)
-    acct = session.query(GoogleAccount).one()
-    acct.expires_at = datetime.now(UTC) - timedelta(minutes=5)
-    session.commit()
-    session.close()
+    GoogleAccount.objects.update(expires_at=datetime.now(UTC) - timedelta(minutes=5))
 
     assert client.post("/api/google/drive/sync").status_code == 200
     assert google.refreshes == 1
+    assert gclient.decrypt(GoogleAccount.objects.get().access_token_enc) == "at-refreshed-1"
 
 
 def test_disconnect_revokes_and_forgets(client, google):

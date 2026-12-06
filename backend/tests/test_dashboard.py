@@ -46,7 +46,7 @@ def test_dashboard_summary(client):
 
 def test_dashboard_summary_counts(client):
     """summarize() on its own: an empty list and a hand-made set."""
-    from app.routers.dashboard import summarize
+    from tasks.services import summarize
 
     assert summarize([], datetime.now(UTC)).model_dump() == {"total": 0, "open": 0, "late": 0, "soon": 0, "done": 0, "done_week": 0, "done_ratio": 0, "per_course": [], "no_course": 0}
 

@@ -2,8 +2,8 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as NS
 
-from app.routers.files import file_stats
-from app.routers.schedule import schedule_stats
+from myfile.services import file_stats
+from schedule.services import schedule_stats
 
 
 def course(key, sks=3):

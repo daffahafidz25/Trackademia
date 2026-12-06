@@ -3,9 +3,12 @@ from uuid import uuid4
 
 import pytest
 
-from app.routers import productivity
-from app.db import get_db
-from app.models import Course, FileItem, FocusSession, Task, User
+from accounts.models import User
+from catalog.models import Course
+from focus import wrapped as productivity
+from focus.models import FocusSession
+from myfile.models import FileItem
+from tasks.models import Task
 
 
 def test_record_focus_idempotent_and_task_history(client):
@@ -37,28 +40,19 @@ def december(monkeypatch):
 
 def test_wrapped_aggregation(client, december):
     client.get("/api/tasks")
-    gen = client.app.dependency_overrides[get_db]()
-    db = next(gen)
-    try:
-        owner = db.query(User).one()
-        course = db.query(Course).filter_by(user_id=owner.id, key="basdat").one()
-        outside = datetime(2026, 7, 20, tzinfo=UTC)
-        for task in db.query(Task).all():
-            task.done_at, task.deadline = None, outside
-        done = datetime(2026, 12, 2, 10, tzinfo=UTC)
-        for hours in (2, -1):
-            db.add(Task(id=str(uuid4()), user_id=owner.id, course_id=course.id, title="Selesai",
-                        deadline=done + timedelta(hours=hours), done_at=done))
-        db.add(FocusSession(user_id=owner.id, session_key=str(uuid4()), course_name=course.name,
-                            ended_at=done, duration_seconds=1800))
-        db.commit()
-        w = client.get("/api/wrapped").json()
-        assert w["completed"] == 2
-        assert w["onTimeRate"] == 50 and w["averageLeadHours"] == 0.5
-        assert w["topCourse"] == "Basis Data" and w["focusMinutes"] == 30
-        assert w["focusByCourse"] == [{"course": "Basis Data", "minutes": 30}]
-    finally:
-        gen.close()
+    owner = User.objects.get()
+    course = Course.objects.get(user=owner, key="basdat")
+    outside = datetime(2026, 7, 20, tzinfo=UTC)
+    Task.objects.update(done_at=None, deadline=outside)
+    done = datetime(2026, 12, 2, 10, tzinfo=UTC)
+    for hours in (2, -1):
+        Task.objects.create(id=str(uuid4()), user=owner, course=course, title="Selesai", deadline=done + timedelta(hours=hours), done_at=done)
+    FocusSession.objects.create(user=owner, session_key=str(uuid4()), course_name=course.name, ended_at=done, duration_seconds=1800)
+    w = client.get("/api/wrapped").json()
+    assert w["completed"] == 2
+    assert w["onTimeRate"] == 50 and w["averageLeadHours"] == 0.5
+    assert w["topCourse"] == "Basis Data" and w["focusMinutes"] == 30
+    assert w["focusByCourse"] == [{"course": "Basis Data", "minutes": 30}]
 
 
 @pytest.mark.parametrize(("view", "start_local", "end_local", "term"), [
@@ -72,57 +66,43 @@ def test_wrapped_ranking_local_time_and_semester_edges(client, monkeypatch, view
     period_start = datetime.fromisoformat(start_local).replace(tzinfo=wib)
     start = period_start.astimezone(UTC)
     end = datetime.fromisoformat(end_local).replace(tzinfo=wib).astimezone(UTC)
-    gen = client.app.dependency_overrides[get_db]()
-    db = next(gen)
-    try:
-        owner = db.query(User).one()
-        other = User(username="wrapped-other", name="Other")
-        db.add(other)
-        db.flush()
-        courses = db.query(Course).filter_by(user_id=owner.id).order_by(Course.name).limit(2).all()
-        for t in db.query(Task).all():
-            t.done_at, t.deadline = None, end
-        for f in db.query(FileItem).all():
-            f.created_at = end
-        db.flush()
+    owner = User.objects.get()
+    other = User.objects.create_user("wrapped-other", "Other")
+    courses = list(Course.objects.filter(user=owner).order_by("name")[:2])
+    Task.objects.update(done_at=None, deadline=end)
+    FileItem.objects.update(created_at=end)
 
-        def task(course, due, done, user=owner):
-            db.add(Task(id=str(uuid4()), user_id=user.id, course_id=course.id if course else None,
-                        title="Wrapped", deadline=due, done_at=done))
+    def task(course, due, done, user=owner):
+        Task.objects.create(id=str(uuid4()), user=user, course=course, title="Wrapped", deadline=due, done_at=done)
 
-        task(courses[0], start - timedelta(microseconds=1), start - timedelta(microseconds=1))
-        task(courses[0], start, start)
-        task(courses[0], start + timedelta(hours=2), None)
-        task(courses[1], start + timedelta(hours=1), end)
-        task(None, end, start + timedelta(days=1))
-        task(None, start, start, other)
-        db.add(FocusSession(user_id=owner.id, session_key=str(uuid4()), ended_at=start, duration_seconds=90))
-        db.add(FocusSession(user_id=owner.id, session_key=str(uuid4()), ended_at=end, duration_seconds=600))
-        db.add(FocusSession(user_id=other.id, session_key=str(uuid4()), ended_at=start, duration_seconds=600))
-        for uid, when, source in [(owner.id, start, "tugas"), (owner.id, end, "upload"), (other.id, start, "upload")]:
-            db.add(FileItem(id=str(uuid4()), course_id=courses[0].id, user_id=uid, doc_type="Materi",
-                            name="A.pdf", ext="pdf", size_kb=1, semester="Test", source_kind=source, created_at=when))
-        db.commit()
-        report = client.get("/api/wrapped").json()
-        assert (report["term"], report["start"], report["end"], report["ended"]) == (term, start_local, end_local, True)
-        assert report["completed"] == report["onTimeCount"] == 2
-        assert report["onTimeRate"] == 100
-        assert report["courseRanking"] == [
-            {"key": courses[0].key, "course": courses[0].name, "tasks": 2},
-            {"key": courses[1].key, "course": courses[1].name, "tasks": 1},
-        ]
-        assert report["weekdayCounts"][period_start.weekday()] == 1
-        assert sum(report["weekdayCounts"]) == 2
-        assert report["peakHour"] == 0 and report["peakHourCount"] == 2
-        assert report["files"] == report["taskFiles"] == 1
-        assert report["focusSessions"] == 1 and report["focusMinutes"] == 1.5
-        db.query(Task).update({Task.done_at: None})
-        db.commit()
-        empty = client.get("/api/wrapped").json()
-        assert empty["onTimeRate"] is None and empty["averageLeadMinutes"] is None
-        assert empty["peakHour"] is None and empty["productiveDay"] is None
-    finally:
-        gen.close()
+    task(courses[0], start - timedelta(microseconds=1), start - timedelta(microseconds=1))
+    task(courses[0], start, start)
+    task(courses[0], start + timedelta(hours=2), None)
+    task(courses[1], start + timedelta(hours=1), end)
+    task(None, end, start + timedelta(days=1))
+    task(None, start, start, other)
+    FocusSession.objects.create(user=owner, session_key=str(uuid4()), ended_at=start, duration_seconds=90)
+    FocusSession.objects.create(user=owner, session_key=str(uuid4()), ended_at=end, duration_seconds=600)
+    FocusSession.objects.create(user=other, session_key=str(uuid4()), ended_at=start, duration_seconds=600)
+    for user, when, source in [(owner, start, "tugas"), (owner, end, "upload"), (other, start, "upload")]:
+        FileItem.objects.create(id=str(uuid4()), course=courses[0], user=user, doc_type="Materi", name="A.pdf", ext="pdf", size_kb=1, semester="Test", source_kind=source, created_at=when)
+    report = client.get("/api/wrapped").json()
+    assert (report["term"], report["start"], report["end"], report["ended"]) == (term, start_local, end_local, True)
+    assert report["completed"] == report["onTimeCount"] == 2
+    assert report["onTimeRate"] == 100
+    assert report["courseRanking"] == [
+        {"key": courses[0].key, "course": courses[0].name, "tasks": 2},
+        {"key": courses[1].key, "course": courses[1].name, "tasks": 1},
+    ]
+    assert report["weekdayCounts"][period_start.weekday()] == 1
+    assert sum(report["weekdayCounts"]) == 2
+    assert report["peakHour"] == 0 and report["peakHourCount"] == 2
+    assert report["files"] == report["taskFiles"] == 1
+    assert report["focusSessions"] == 1 and report["focusMinutes"] == 1.5
+    Task.objects.update(done_at=None)
+    empty = client.get("/api/wrapped").json()
+    assert empty["onTimeRate"] is None and empty["averageLeadMinutes"] is None
+    assert empty["peakHour"] is None and empty["productiveDay"] is None
 
 
 @pytest.mark.parametrize(("instant", "term", "available", "ended", "opens", "closes", "change"), [

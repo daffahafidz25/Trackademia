@@ -1,9 +1,6 @@
 """Tes profil: setup username/bio, validasi, keunikan, dan migrasi kolom untuk DB lama."""
 
-from sqlalchemy import create_engine, inspect, text
-
-from app import auth
-from app.db import Base, ensure_columns
+from accounts import cas
 
 CAS = """<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas"><cas:authenticationSuccess>
 <cas:user>{u}</cas:user><cas:attributes><cas:nama>{n}</cas:nama></cas:attributes>
@@ -13,7 +10,7 @@ BODY = {"name": "Budi Santoso", "handle": "budi", "bio": "Suka ngoding.", "major
 
 
 def login_as(client, monkeypatch, username, nama):
-    monkeypatch.setattr(auth, "validate_ticket", lambda t: auth.parse_cas_response(CAS.format(u=username, n=nama)))
+    monkeypatch.setattr(cas, "validate_ticket", lambda t: cas.parse_cas_response(CAS.format(u=username, n=nama)))
     client.cookies.clear()
     client.get("/api/auth/callback?ticket=ST-1", follow_redirects=False)
 
@@ -78,19 +75,3 @@ def test_optional_fields_and_limits(client, monkeypatch):
     assert client.put("/api/profile", json={**BODY, "angkatan": 1999}).status_code == 422
     assert client.put("/api/profile", json={**BODY, "name": " "}).status_code == 422
 
-
-def test_ensure_columns_upgrades_old_database(tmp_path):
-    """DB yang dibuat sebelum fitur profil (tabel users tanpa kolom baru) harus bisa di-upgrade tanpa kehilangan data."""
-    eng = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
-    with eng.begin() as c:
-        c.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, username VARCHAR(64) UNIQUE, name VARCHAR(120), major VARCHAR(120), created_at DATETIME)"))
-        c.execute(text("INSERT INTO users (username, name, major) VALUES ('lama', 'User Lama', '')"))
-    Base.metadata.create_all(eng)  # tabel lain dibuat, users dibiarkan
-    ensure_columns(eng)
-    ensure_columns(eng)  # idempoten
-    cols = {c["name"] for c in inspect(eng).get_columns("users")}
-    assert {"handle", "bio", "angkatan"} <= cols
-    with eng.begin() as c:
-        assert c.execute(text("SELECT name FROM users WHERE username='lama'")).scalar() == "User Lama"
-        c.execute(text("UPDATE users SET handle='x1' WHERE username='lama'"))
-        c.execute(text("INSERT INTO users (username, name, major, handle) VALUES ('baru', 'B', '', 'x2')"))

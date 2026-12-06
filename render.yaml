@@ -1,4 +1,4 @@
-# Render Blueprint — backend Trackademia (FastAPI) + PostgreSQL.
+# Render Blueprint — backend Trackademia (Django) + PostgreSQL. (Production saat ini: Vercel + Neon; ini alternatifnya.)
 # Front-end tetap di Vercel (Root Directory: Trackademia). Panduan lengkap: backend/README.md → "Deploy ke server".
 # Cara pakai: Render dashboard → New → Blueprint → pilih repo ini. Nilai bertanda `sync: false` diisi manual di
 # dashboard (tidak pernah ditulis di repo). Nama paket (plan) bisa berubah — cek pilihan di dashboard Render.
@@ -15,8 +15,9 @@ services:
     runtime: python            # versi Python dibaca dari backend/.python-version
     rootDir: backend
     plan: starter              # persistent disk butuh paket berbayar
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    buildCommand: pip install -r ../requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate --fake-initial --noinput   # tabel lama dipakai ulang, data tetap
+    startCommand: gunicorn trackademia.wsgi --bind 0.0.0.0:$PORT --workers 2 --forwarded-allow-ips "*"
     healthCheckPath: /api/health
     disk:
       name: uploads
@@ -33,6 +34,8 @@ services:
         value: disk
       - key: SECRET_KEY
         generateValue: true     # dibuat acak oleh Render; jangan diganti setelah ada user (token Google terenkripsi)
+      - key: AUTO_MIGRATE       # sudah lewat preDeployCommand
+        value: "0"
       - key: ALLOW_DEMO_USER
         value: "0"
       - key: SEED_DEMO

@@ -1,17 +1,14 @@
 """Upload bytes stored in the database (FILE_STORAGE=db — Vercel + Neon) behave exactly like files on disk."""
 import pytest
 
-from app.config import _file_storage, settings
 
 PDF = b"%PDF-1.4\n1 0 obj<</Type /Page>>endobj\n%%EOF"
 
 
 @pytest.fixture
-def db_storage(client, tmp_path):
-    old = settings.file_storage
-    object.__setattr__(settings, "file_storage", "db")
-    yield client
-    object.__setattr__(settings, "file_storage", old)
+def db_storage(client, settings):
+    settings.FILE_STORAGE = "db"
+    return client
 
 
 def upload(client, name="Ringkasan Bab 3.pdf", data=PDF, mime="application/pdf"):
@@ -21,10 +18,13 @@ def upload(client, name="Ringkasan Bab 3.pdf", data=PDF, mime="application/pdf")
 
 
 def test_upload_download_delete_in_database(db_storage, tmp_path):
+    from myfile.models import FileBlob
+
     f = upload(db_storage)
     assert f["hasContent"] is True
     # nothing was written to the upload folder
     assert not (tmp_path / "uploads").exists() or not any((tmp_path / "uploads").rglob("*.*"))
+    assert FileBlob.objects.filter(file_id=f["id"]).exists()
 
     dl = db_storage.get(f"/api/files/{f['id']}/content")
     assert dl.status_code == 200 and dl.content == PDF
@@ -32,9 +32,14 @@ def test_upload_download_delete_in_database(db_storage, tmp_path):
     assert "attachment" in dl.headers["content-disposition"]
     inline = db_storage.get(f"/api/files/{f['id']}/content?inline=true")
     assert inline.headers["content-disposition"].startswith("inline")
+    # the PDF preview is an <iframe> on the front-end: framing allowed only for the app's own origins
+    assert "x-frame-options" not in inline.headers
+    assert "frame-ancestors 'self' http://localhost:3000" in inline.headers["content-security-policy"]
+    assert dl.headers["x-frame-options"] == "DENY"  # plain downloads (and everything else) stay unframeable
 
     assert db_storage.delete(f"/api/files/{f['id']}").status_code == 204
     assert db_storage.get(f"/api/files/{f['id']}/content").status_code == 404
+    assert not FileBlob.objects.filter(file_id=f["id"]).exists()
 
 
 def test_non_ascii_file_name_header(db_storage):
@@ -51,19 +56,10 @@ def test_task_attachment_in_database(db_storage):
     assert db_storage.get(f"/api/files/{att['id']}/content").content == PDF
 
 
-def test_upload_limit_is_announced_and_enforced(db_storage):
-    assert db_storage.get("/api/health").json()["maxUploadMb"] == settings.max_upload_mb
-    old = settings.max_upload_mb
-    object.__setattr__(settings, "max_upload_mb", 1)
-    try:
-        r = db_storage.post("/api/files", data={"subject": "basdat", "type": "Materi"}, files=[("files", ("besar.pdf", b"%PDF" + b"0" * (1024 * 1024 + 10), "application/pdf"))])
-        assert r.status_code == 413 and "1 MB" in r.json()["detail"]
-    finally:
-        object.__setattr__(settings, "max_upload_mb", old)
+def test_upload_limit_is_announced_and_enforced(db_storage, settings):
+    assert db_storage.get("/api/health").json()["maxUploadMb"] == settings.MAX_UPLOAD_MB
+    settings.MAX_UPLOAD_MB = 1
+    assert db_storage.get("/api/health").json()["maxUploadMb"] == 1
+    r = db_storage.post("/api/files", data={"subject": "basdat", "type": "Materi"}, files=[("files", ("besar.pdf", b"%PDF" + b"0" * (1024 * 1024 + 10), "application/pdf"))])
+    assert r.status_code == 413 and "1 MB" in r.json()["detail"]
 
-
-def test_storage_mode_defaults():
-    assert _file_storage("", "sqlite:///./trackademia.db") == "disk"
-    assert _file_storage("", "postgres://u:p@neon.tech/db") == "db"
-    assert _file_storage("disk", "postgres://u:p@h/db") == "disk"
-    assert _file_storage(" DB ", "sqlite://") == "db"

@@ -4,7 +4,7 @@ import io
 import pypdfium2 as pdfium
 from PIL import Image
 
-from app import thumbnails
+from myfile import thumbnails
 
 
 def make_pdf(pages=3, size=(595, 842)) -> bytes:
