@@ -1,0 +1,4 @@
+# GitHub language bar (Linguist): the logo kit's preview/presentation boards are design documents,
+# not part of the app — keep them out of the language stats. The files stay in the repo unchanged.
+trackacademia-logo/kit/*.html linguist-documentation
+trackacademia-logo/kit/web/*.html linguist-documentation
