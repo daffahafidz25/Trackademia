@@ -13,7 +13,8 @@ const nextConfig: NextConfig = {
     if (!apiProxyTarget) return []
     // /admin (Django Admin) + its CSS/JS under /static share the same first-party session cookie as /api.
     // Django URLs end in "/", so the "…/" rules come first and keep the slash (see skipTrailingSlashRedirect).
-    return ["/admin/:path*/", "/admin/:path*", "/admin", "/api/:path*", "/static/:path*"].map((source) => ({
+    // ("/admin/:path+/" needs ≥ 1 segment: with :path* the bare "/admin/" became "/admin//", which Vercel 308s back.)
+    return ["/admin/", "/admin/:path+/", "/admin/:path*", "/admin", "/api/:path*", "/static/:path*"].map((source) => ({
       source,
       destination: `${apiProxyTarget}${source}`,
     }))
