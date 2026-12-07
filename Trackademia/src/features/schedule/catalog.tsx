@@ -32,6 +32,7 @@ type Ctx = {
   ofSession: (s: Pick<Session, "subject" | "title" | "tone">) => SchedCourse
   types: ClassTypeDef[]
   addCourse: (c: CourseMeta & { name: string; tone: Tone }) => Result
+  updateCourse: (key: string, c: CourseMeta & { name: string; tone: Tone }) => Result
   removeCourse: (key: string) => void
   addType: (name: string) => Result
   removeType: (name: string) => void
@@ -56,7 +57,7 @@ export const isEvent = (s: Pick<Session, "subject">) => !s.subject
 const eventLabel = (title = "Kegiatan", tone: Tone = "cobalt"): SchedCourse => ({ key: "", short: title, name: title, color: toneVar(tone), code: "", sks: 0, lecturer: "", klass: "", event: true })
 
 export function SchedCatalogProvider({ children }: { children: ReactNode }) {
-  const { courses: shared, courseOf, addCourse, removeCourse } = useCourses()
+  const { courses: shared, courseOf, addCourse, updateCourse, removeCourse } = useCourses()
   const { list: types, mutate } = useRemoteList<ApiClassType, ClassTypeDef>("/api/class-types", BASE_TYPES, fromApi, { waitForServer: true })
 
   const value = useMemo<Ctx>(() => {
@@ -81,6 +82,7 @@ export function SchedCatalogProvider({ children }: { children: ReactNode }) {
       ofSession: (s) => (s.subject ? resolve(s.subject) : eventLabel(s.title, s.tone)),
       types,
       addCourse,
+      updateCourse,
       removeCourse,
       addType: (name) => {
         const r = validateName(name, types.map((t) => t.name), "jenis pertemuan")
@@ -89,7 +91,7 @@ export function SchedCatalogProvider({ children }: { children: ReactNode }) {
       },
       removeType: (name) => mutate((l) => l.filter((t) => t.name !== name), () => api(`/api/class-types/${encodeURIComponent(name)}`, { method: "DELETE" })),
     }
-  }, [shared, courseOf, addCourse, removeCourse, types, mutate])
+  }, [shared, courseOf, addCourse, updateCourse, removeCourse, types, mutate])
 
   return <SchedCtx.Provider value={value}>{children}</SchedCtx.Provider>
 }

@@ -62,6 +62,8 @@ type Ctx = {
   courses: Course[]
   courseOf: (key: string) => Course
   addCourse: (c: CourseMeta & { name: string; tone: Tone }) => Result
+  /** rename / recolor / change the details of a matkul (shared: Jadwal, My File & Tugas update at once) */
+  updateCourse: (key: string, c: CourseMeta & { name: string; tone: Tone }) => Result
   removeCourse: (key: string) => void
 }
 const CoursesCtx = createContext<Ctx | null>(null)
@@ -89,6 +91,35 @@ export function CoursesProvider({ children }: { children: ReactNode }) {
         mutate(
           (l) => [...l, course],
           () => api<ApiCourse>("/api/courses", { method: "POST", json: { key, name: r.value, tone, ...clean } }),
+          (row) => mutate((l) => l.map((c) => (c.key === key ? fromApi(row) : c)))
+        )
+        return { ok: true, value: key }
+      },
+      updateCourse: (key, { name, tone, ...meta }) => {
+        const cur = byKey.get(key)
+        if (!cur) return { ok: false, error: "Mata kuliah tidak ditemukan." }
+        const r = validateName(name, courses.filter((c) => c.key !== key).map((c) => c.name), "mata kuliah")
+        if (!r.ok) return r
+        const text = (v?: string) => v?.trim().replace(/\s+/g, " ") || undefined
+        const next: Course = {
+          ...cur,
+          name: r.value,
+          tone,
+          color: toneVar(tone),
+          fullName: text(meta.fullName),
+          code: text(meta.code),
+          sks: meta.sks && meta.sks > 0 ? meta.sks : undefined,
+          lecturer: text(meta.lecturer),
+          klass: text(meta.klass),
+        }
+        mutate(
+          (l) => l.map((c) => (c.key === key ? next : c)),
+          // empty text / null clears a detail on the server
+          () =>
+            api<ApiCourse>(`/api/courses/${encodeURIComponent(key)}`, {
+              method: "PATCH",
+              json: { name: next.name, tone, fullName: next.fullName ?? "", code: next.code ?? "", sks: next.sks ?? null, lecturer: next.lecturer ?? "", klass: next.klass ?? "" },
+            }),
           (row) => mutate((l) => l.map((c) => (c.key === key ? fromApi(row) : c)))
         )
         return { ok: true, value: key }

@@ -11,6 +11,7 @@ import { EVENT_TYPE, useSchedCatalog } from "./catalog"
 import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 import { ReminderChip, Switch } from "./session-drawer"
+import { CourseEditAccordion } from "./course-edit"
 import { DAY_END, DAY_START, DAYS, DAYS_SHORT, WEEK, REMINDERS, fmt, fmtDuration, fmtEventDate, fmtRange, isoDay, overlaps, parseTime, type DayIndex, type Session } from "./data"
 
 export type Draft = Omit<Session, "id"> & { id?: string }
@@ -300,6 +301,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
               </AddLabelPanel>
             )}
           </AnimatePresence>
+          {hasCourse && adding !== "course" && <CourseEditAccordion courseKey={d.subject} />}
           {subjectErr && touched && adding !== "course" && (
             <p role="alert" className="mt-2 text-xs font-semibold text-mk-rose">
               {subjectErr}

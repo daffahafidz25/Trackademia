@@ -1,19 +1,23 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
-import { motion } from "motion/react"
-import { AlertTriangle, CalendarHeart, ChevronRight, FolderOpen, UserRound } from "lucide-react"
+import { AnimatePresence, motion } from "motion/react"
+import { AlertTriangle, CalendarHeart, ChevronRight, FolderOpen, PencilLine, UserRound } from "lucide-react"
 import { EASE, SpotlightCard, fadeUp, staggerParent } from "@/components/shared/primitives"
 import { INITIAL_FILES } from "@/features/my-file/data"
 import { cn } from "@/lib/utils"
 import { TypeChip } from "./day-agenda"
 import { courseLine, useSchedCatalog } from "./catalog"
+import { CourseEditForm } from "./course-edit"
 import { DAYS, fmtDuration, fmtEventDate, fmtRange, type Session } from "./data"
 
 /** One card per mata kuliah: identity, weekly sessions, meeting progress, link to its files. */
 export function CourseList({ sessions, conflicts, week, weeks, today, onSelect }: { sessions: Session[]; conflicts: Set<string>; week: number; weeks: number; today?: string | null; onSelect: (s: Session) => void }) {
   const SEMESTER_WEEKS = weeks
   const { courses } = useSchedCatalog()
+  // matkul whose detail editor is open (pencil on its card)
+  const [editing, setEditing] = useState<string | null>(null)
   const subjects = courses.filter((c) => sessions.some((s) => s.subject === c.key))
   const progress = Math.min(Math.max(week, 0), SEMESTER_WEEKS)
 
@@ -51,15 +55,39 @@ export function CourseList({ sessions, conflicts, week, weeks, today, onSelect }
                     </p>
                   )}
                 </div>
-                {c.sks > 0 && (
-                <span className="grid shrink-0 place-items-center rounded-md px-2.5 py-1.5 text-center" style={{ background: `color-mix(in oklab, ${color} 14%, transparent)` }}>
-                  <span className="num text-lg leading-none font-bold" style={{ color: `color-mix(in oklab, ${color} 80%, var(--text-strong))` }}>
-                    {c.sks}
+                <div className="flex shrink-0 items-start gap-1.5">
+                  {c.sks > 0 && (
+                  <span className="grid shrink-0 place-items-center rounded-md px-2.5 py-1.5 text-center" style={{ background: `color-mix(in oklab, ${color} 14%, transparent)` }}>
+                    <span className="num text-lg leading-none font-bold" style={{ color: `color-mix(in oklab, ${color} 80%, var(--text-strong))` }}>
+                      {c.sks}
+                    </span>
+                    <span className="text-[9px] font-bold text-subtle uppercase">SKS</span>
                   </span>
-                  <span className="text-[9px] font-bold text-subtle uppercase">SKS</span>
-                </span>
-                )}
+                  )}
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.9 }}
+                    onClick={() => setEditing((e) => (e === k ? null : k))}
+                    aria-expanded={editing === k}
+                    aria-label={`Edit detail mata kuliah ${c.short}`}
+                    title="Edit detail mata kuliah"
+                    className={cn("grid size-8 place-items-center rounded-pill border transition-colors", editing === k ? "border-transparent text-white" : "border-line text-subtle hover:border-brand/40 hover:text-strong")}
+                    style={editing === k ? { background: color } : undefined}
+                  >
+                    <PencilLine className="size-3.5" />
+                  </motion.button>
+                </div>
               </div>
+
+              <AnimatePresence initial={false}>
+                {editing === k && (
+                  <motion.div key="edit" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.35, ease: EASE }} className="relative z-10 overflow-hidden">
+                    <div className="pt-4">
+                      <CourseEditForm courseKey={k} onDone={() => setEditing(null)} />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <ul className="relative z-10 mt-4 space-y-1.5">
                 {list.map((s) => (
