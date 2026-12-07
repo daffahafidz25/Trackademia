@@ -109,21 +109,14 @@ function Schedule() {
 
   /* Ctrl/⌘+K + topbar search → focus the schedule search */
   useEffect(() => {
-    const go = () => {
+    const go = (e: Event) => {
+      e.preventDefault() // handled here: the global search stays closed
       sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
       setTimeout(() => searchRef.current?.focus({ preventScroll: true }), 350)
     }
-    const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault()
-        go()
-      }
-    }
     window.addEventListener(COMMAND_EVENT, go)
-    window.addEventListener("keydown", key)
     return () => {
       window.removeEventListener(COMMAND_EVENT, go)
-      window.removeEventListener("keydown", key)
     }
   }, [])
 

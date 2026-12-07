@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { BellRing, ClipboardList, Paperclip, Plus } from "lucide-react"
 import { Topbar } from "@/components/layout/app-shell"
@@ -20,6 +20,18 @@ export function TasksPage() {
   const sem = useSemester()
   const { courses, courseOf } = useCourses()
   const ws = useTaskWorkspace()
+  // /tugas?buka=<id> (from the global search) opens that task once the list is loaded
+  const { loaded: wsLoaded, tasks: wsTasks, openTask } = ws
+  useEffect(() => {
+    if (!wsLoaded) return
+    const url = new URL(window.location.href)
+    const id = url.searchParams.get("buka")
+    if (!id) return
+    const t = wsTasks.find((x) => x.id === id)
+    if (t) openTask(t)
+    url.searchParams.delete("buka")
+    window.history.replaceState(null, "", url.pathname + url.search)
+  }, [wsLoaded, wsTasks, openTask])
   const { tasks, now } = ws
   const [subject, setSubject] = useState<string | "all">("all")
   const [level, setLevel] = useState<number | "all">("all")

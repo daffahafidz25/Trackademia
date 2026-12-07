@@ -89,20 +89,30 @@ function MyFile() {
   const current = files.find((f) => f.id === selected) ?? files[0] ?? null
 
 
+  // /my-file?file=<id> (from the global search) opens that file once the list is loaded
+  useEffect(() => {
+    if (!loaded) return
+    const url = new URL(window.location.href)
+    const id = url.searchParams.get("file")
+    if (!id) return
+    if (files.some((f) => f.id === id)) {
+      setTimeout(() => setSelected(id), 0)
+      if (!isWide()) setTimeout(() => setDrawer(true), 250)
+    }
+    url.searchParams.delete("file")
+    window.history.replaceState(null, "", url.pathname + url.search)
+  }, [loaded, files])
+
   /* Ctrl/⌘+K + topbar search */
   useEffect(() => {
-    const open = () => setCmd(true)
-    const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault()
-        setCmd(true)
-      }
+    // preventDefault = "handled here", so the global search stays closed
+    const open = (e: Event) => {
+      e.preventDefault()
+      setCmd(true)
     }
     window.addEventListener(COMMAND_EVENT, open)
-    window.addEventListener("keydown", key)
     return () => {
       window.removeEventListener(COMMAND_EVENT, open)
-      window.removeEventListener("keydown", key)
     }
   }, [])
 

@@ -34,7 +34,9 @@ import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
 
-export const COMMAND_EVENT = "trackademia:command"
+import { COMMAND_EVENT, GlobalSearch, openCommand } from "./global-search"
+
+export { COMMAND_EVENT }
 
 type NavItem = { key: string; label: string; short?: string; icon: LucideIcon; badge?: string; href?: string }
 const NAV: NavItem[] = [
@@ -315,7 +317,7 @@ export function Topbar({ crumbs, search = "Cari file, matkul…" }: { crumbs: st
           <motion.button
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.97 }}
-            onClick={() => window.dispatchEvent(new Event(COMMAND_EVENT))}
+            onClick={openCommand}
             className="flex h-10 items-center gap-2.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] pr-2 pl-3.5 text-sm text-subtle transition-colors hover:border-brand/40 sm:w-72"
             aria-label={`${search.replace("…", "")} (Ctrl+K)`}
           >
@@ -360,6 +362,7 @@ function ShellInner({ children }: { children: ReactNode }) {
     <>
       <div hidden={active === "wrapped"}><AppIntro /></div>
       <FocusPip />
+      <GlobalSearch />
       {active === "wrapped" ? children : (
         <>
           <Sidebar active={active} onNav={onNav} />
