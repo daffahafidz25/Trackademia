@@ -39,7 +39,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/
 
 const DURATIONS = [50, 100, 150]
 const MAX_TITLE = 60
-const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "", room: "" }
+const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "" }
 
 function MetaInput({ label, value, onChange, placeholder, mono, className, inputMode, maxLength = 48 }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; mono?: boolean; className?: string; inputMode?: "numeric"; maxLength?: number }) {
   return (
@@ -285,9 +285,9 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                 onCancel={() => setAdding(null)}
                 onSubmit={(name, tone) => {
                   const sks = Number(meta.sks)
-                  const r = addCourse({ name, tone, fullName: meta.fullName.trim() || undefined, code: meta.code.trim() || undefined, sks: sks > 0 ? sks : undefined, lecturer: meta.lecturer.trim() || undefined, klass: meta.klass.trim() || undefined, room: meta.room.trim() || undefined })
+                  const r = addCourse({ name, tone, fullName: meta.fullName.trim() || undefined, code: meta.code.trim() || undefined, sks: sks > 0 ? sks : undefined, lecturer: meta.lecturer.trim() || undefined, klass: meta.klass.trim() || undefined })
                   if (r.ok) {
-                    set({ subject: r.value, ...(meta.room.trim() && !d.room.trim() ? { room: meta.room.trim() } : {}) })
+                    set({ subject: r.value })
                     setAdding(null)
                     setMeta(BLANK_META)
                     toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `“${name.trim()}” siap dipakai di Jadwal & My File.` })
@@ -301,7 +301,6 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                   <MetaInput label="SKS" placeholder="3" value={meta.sks} onChange={(v) => setMeta((m) => ({ ...m, sks: v.replace(/\D/g, "").slice(0, 1) }))} mono inputMode="numeric" />
                   <MetaInput label="Dosen" placeholder="Nama dosen" value={meta.lecturer} onChange={(v) => setMeta((m) => ({ ...m, lecturer: v }))} />
                   <MetaInput label="Kelas" placeholder="Kelas A" value={meta.klass} onChange={(v) => setMeta((m) => ({ ...m, klass: v }))} />
-                  <MetaInput className="col-span-2" label="Ruang" placeholder="mis. A2.51 (Gedbar)" value={meta.room} maxLength={64} onChange={(v) => setMeta((m) => ({ ...m, room: v }))} />
                 </div>
                 <p className="mt-1.5 text-[10px] text-subtle">Semua detail opsional — bisa dikosongkan.</p>
               </AddLabelPanel>
