@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, HardDrive, Link2 } from "lucide-react"
+import { AlertTriangle, ExternalLink, HardDrive, Link2, RefreshCw } from "lucide-react"
 import { usePathname } from "next/navigation"
 import { useBackend } from "@/components/shared/backend"
 import { syncedAgo, useGoogle } from "@/components/shared/google"
@@ -71,19 +71,43 @@ export function DriveWidget({ ready }: { ready: boolean }) {
             className={cn("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-[var(--bg-surface-solid)]", connected ? "bg-mk-emerald" : "bg-[var(--text-subtle)]")}
           />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-sm leading-tight font-semibold text-strong">Google Drive</p>
           <p className={cn("text-[11px] leading-tight", connected ? "font-semibold text-mk-emerald" : "text-subtle")}>{connected ? "Terhubung" : "Belum terhubung"}</p>
         </div>
+        {connected && google.status?.drive.url && (
+          <a
+            href={google.status.drive.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Buka folder Academic Tracker di Google Drive"
+            title="Buka di Drive"
+            className="grid size-7 shrink-0 place-items-center rounded-md text-subtle transition-colors hover:bg-brand-soft hover:text-brand dark:hover:text-glow"
+          >
+            <ExternalLink className="size-3.5" />
+          </a>
+        )}
       </div>
 
       {connected ? (
         <>
-          <p className="num mt-3 text-[11px] text-body">
-            Academic Tracker · {s ? `${s.files} file · ${fmtSize(s.sizeKb)}` : "…"}
-          </p>
-          <p className="mt-0.5 text-[11px] text-subtle">
-            {s?.pending ? `${s.pending} file belum tersalin · ` : ""}Sinkron {now ? syncedAgo(lastSync, now) : "…"}
+          {/* folder contents as two small stats — numbers in mono, labels in the UI font */}
+          <div className="mt-3 grid grid-cols-2 gap-1.5">
+            <div className="rounded-md border border-line bg-muted/50 px-2.5 py-1.5">
+              <p className="num text-sm leading-tight font-bold text-strong">{s ? s.files : "–"}</p>
+              <p className="text-[10px] text-subtle">file tersalin</p>
+            </div>
+            <div className="rounded-md border border-line bg-muted/50 px-2.5 py-1.5">
+              <p className="num text-sm leading-tight font-bold text-strong">{s ? fmtSize(s.sizeKb) : "–"}</p>
+              <p className="text-[10px] text-subtle">di Academic Tracker</p>
+            </div>
+          </div>
+          <p className="mt-2 flex items-center gap-1 text-[11px] text-subtle">
+            <RefreshCw className="size-3 shrink-0" />
+            <span className="truncate">
+              Sinkron {now ? syncedAgo(lastSync, now) : "…"}
+              {s?.pending ? ` · ${s.pending} belum tersalin` : ""}
+            </span>
           </p>
           <AnimatePresence>
             {s?.nearFull && (
