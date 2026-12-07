@@ -21,7 +21,11 @@ export const MAX_NAME = 32
 
 /** Optional academic details (used by Jadwal Kuliah). */
 export type CourseMeta = { fullName?: string; code?: string; sks?: number; lecturer?: string; klass?: string; room?: string }
-export type Course = CourseMeta & { key: string; name: string; color: string; tone?: string; custom?: boolean }
+export type Course = CourseMeta & { key: string; name: string; color: string; tone?: string; custom?: boolean; unknown?: boolean }
+/** label for tugas & files whose matkul was deleted (they are kept, not deleted with it) */
+export const UNKNOWN_COURSE = "Mata kuliah tidak diketahui"
+/** filter value that matches every tugas / file of a deleted matkul */
+export const UNKNOWN_KEY = "__unknown"
 type ApiCourse = { key: string; name: string; tone: string; fullName: string | null; code: string | null; sks: number | null; lecturer: string | null; klass: string | null; room: string | null; isDefault: boolean }
 
 export type Result = { ok: true; value: string } | { ok: false; error: string }
@@ -65,7 +69,9 @@ type Ctx = {
   addCourse: (c: CourseMeta & { name: string; tone: Tone }) => Result
   /** rename / recolor / change the details of a matkul (shared: Jadwal, My File & Tugas update at once) */
   updateCourse: (key: string, c: CourseMeta & { name: string; tone: Tone }) => Result
+  /** delete a matkul: its jadwal go, its tugas & files stay and show as UNKNOWN_COURSE */
   removeCourse: (key: string) => void
+  removeAllCourses: () => void
 }
 const CoursesCtx = createContext<Ctx | null>(null)
 
@@ -76,12 +82,13 @@ export function useCourses() {
 }
 
 export function CoursesProvider({ children }: { children: ReactNode }) {
-  const { list: courses, mutate } = useRemoteList<ApiCourse, Course>("/api/courses", BASE, fromApi, { waitForServer: true })
+  const { list: courses, mutate, loaded } = useRemoteList<ApiCourse, Course>("/api/courses", BASE, fromApi, { waitForServer: true })
   const value = useMemo<Ctx>(() => {
     const byKey = new Map(courses.map((c) => [c.key, c]))
     return {
       courses,
-      courseOf: (key) => byKey.get(key) ?? { key, name: key, color: toneVar("cobalt") },
+      // a key that is not in the list (any more) belongs to a deleted matkul — until the list has loaded we just don't know yet
+      courseOf: (key) => byKey.get(key) ?? { key, name: loaded ? UNKNOWN_COURSE : "…", color: "var(--text-subtle)", unknown: loaded },
       addCourse: ({ name, tone, ...meta }) => {
         const r = validateName(name, courses.map((c) => c.name), "mata kuliah")
         if (!r.ok) return r
@@ -127,8 +134,9 @@ export function CoursesProvider({ children }: { children: ReactNode }) {
         return { ok: true, value: key }
       },
       removeCourse: (key) => mutate((l) => l.filter((c) => c.key !== key), () => api(`/api/courses/${encodeURIComponent(key)}`, { method: "DELETE" })),
+      removeAllCourses: () => mutate(() => [], () => api("/api/courses", { method: "DELETE" })),
     }
-  }, [courses, mutate])
+  }, [courses, mutate, loaded])
   return <CoursesCtx.Provider value={value}>{children}</CoursesCtx.Provider>
 }
 

@@ -29,6 +29,8 @@ def unique_course_key(user: User, proposed: str | None, name: str) -> str:
 def name_taken(model: type[Model], user: User, name: str, exclude_id: int | None = None) -> bool:
     """Case-insensitive duplicate check ("basis data" = "Basis Data")."""
     qs = model.objects.filter(user=user, name__iexact=name)
+    if model is Course:  # a deleted matkul frees its name
+        qs = qs.filter(deleted_at__isnull=True)
     if exclude_id is not None:
         qs = qs.exclude(id=exclude_id)
     return qs.exists()
@@ -54,6 +56,28 @@ def require_doc_type(user: User, name: str) -> None:
 def require_class_type(user: User, name: str) -> None:
     if not ClassType.objects.filter(user=user, name=name).exists():
         raise HttpError(404, f"Jenis pertemuan “{name}” tidak ditemukan.")
+
+
+def active_courses(user: User):
+    return Course.objects.filter(user=user, deleted_at__isnull=True)
+
+
+def delete_course(course: Course) -> None:
+    """Delete a matkul without losing work: its jadwal go (a class slot means nothing without its matkul, and the
+    Google Calendar copies are removed), but tugas and files are kept. If any still point at it the row is only
+    marked deleted, so they show as "Mata kuliah tidak diketahui"; otherwise it is removed for good."""
+    from django.utils import timezone
+
+    from schedule.services import sync_gcal
+
+    for s in course.sessions.select_related("course"):
+        sync_gcal(course.user, s, delete=True)
+    course.sessions.all().delete()
+    if course.files.exists() or course.tasks.exists():
+        course.deleted_at = timezone.now()
+        course.save(update_fields=["deleted_at"])
+    else:
+        course.delete()
 
 
 def course_usage(course: Course) -> int:

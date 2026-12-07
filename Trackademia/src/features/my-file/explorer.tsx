@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { ArrowDownWideNarrow, Eye, FilterX, LayoutGrid, Link2, List, Search, SearchX, Trash2 } from "lucide-react"
 import { CourseChip, useCatalog, type Course } from "./catalog"
 import { cn } from "@/lib/utils"
+import { UNKNOWN_COURSE, UNKNOWN_KEY } from "@/components/shared/courses"
 import { formatSize, type DocType, type FileItem } from "./data"
 import { FileIcon, PaperThumb, TypeBadge, prettyName } from "./file-visuals"
 
@@ -22,7 +23,7 @@ export function applyFilters(files: FileItem[], f: Filters, subjectOf: (k: strin
   const list = files.filter(
     (x) =>
       (f.type === "Semua" || x.type === f.type) &&
-      (f.subject === "all" || x.subject === f.subject) &&
+      (f.subject === "all" || (f.subject === UNKNOWN_KEY ? !!subjectOf(x.subject).unknown : x.subject === f.subject)) &&
       (!f.onlyTask || x.source.kind === "tugas") &&
       (!q || prettyName(x.name).toLowerCase().includes(q) || subjectOf(x.subject).name.toLowerCase().includes(q))
   )
@@ -34,8 +35,10 @@ export function applyFilters(files: FileItem[], f: Filters, subjectOf: (k: strin
 
 /* ───────────────────────────── Toolbar (WBS: Pencarian & Filter) ───────────────────────────── */
 export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: Filters; set: (p: Partial<Filters>) => void }) {
-  const counts = (t: DocType | "Semua") => files.filter((x) => (t === "Semua" || x.type === t) && (filters.subject === "all" || x.subject === filters.subject)).length
-  const { subjects, types } = useCatalog()
+  const { subjects, types, subjectOf } = useCatalog()
+  const inSubject = (x: FileItem) => filters.subject === "all" || (filters.subject === UNKNOWN_KEY ? !!subjectOf(x.subject).unknown : x.subject === filters.subject)
+  const counts = (t: DocType | "Semua") => files.filter((x) => (t === "Semua" || x.type === t) && inSubject(x)).length
+  const hasUnknown = files.some((x) => subjectOf(x.subject).unknown)
   const dirty = filters.q || filters.type !== "Semua" || filters.subject !== "all" || filters.onlyTask
 
   return (
@@ -163,6 +166,19 @@ export function Toolbar({ files, filters, set }: { files: FileItem[]; filters: F
               </motion.button>
             )
           })}
+          {hasUnknown && (
+            <motion.button
+              whileTap={{ scale: 0.94 }}
+              onClick={() => set({ subject: filters.subject === UNKNOWN_KEY ? "all" : UNKNOWN_KEY })}
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1.5 rounded-pill border px-3.5 text-xs font-semibold transition-colors",
+                filters.subject === UNKNOWN_KEY ? "border-subtle bg-muted text-strong" : "border-dashed border-line text-subtle hover:text-strong"
+              )}
+            >
+              <span className="size-1.5 rounded-full bg-[var(--text-subtle)]" />
+              {UNKNOWN_COURSE}
+            </motion.button>
+          )}
         </div>
         <button
           role="switch"

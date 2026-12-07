@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { Archive, CalendarClock, FolderOpen, HardDrive, Link2, Plus, Search, UploadCloud } from "lucide-react"
-import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
+import { Archive, CalendarClock, FolderOpen, HardDrive, Link2, Plus, UploadCloud } from "lucide-react"
+import { HeaderPrimary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal, SpotlightCard, fadeUp, staggerParent, useIntro } from "@/components/shared/primitives"
 import { CatalogProvider, useCatalog } from "./catalog"
 import { COMMAND_EVENT, Topbar } from "@/components/layout/app-shell"
@@ -250,10 +250,6 @@ function MyFile() {
         }
         actions={
           <>
-            <HeaderSecondary onClick={() => setCmd(true)} aria-label="Cari cepat (Ctrl+K)">
-              <Search className="size-4" /> <span className="hidden sm:inline">Cari cepat</span>
-              <kbd className="num hidden rounded-[6px] border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-body lg:block">Ctrl K</kbd>
-            </HeaderSecondary>
             <HeaderPrimary disabled={!online && !demoConnected} onClick={() => setUpload(true)}>
               <UploadCloud className="size-[18px] transition-transform group-hover:-translate-y-0.5" /> Upload File
             </HeaderPrimary>

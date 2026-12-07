@@ -213,6 +213,7 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
                   className="h-11 w-full rounded-md border border-line bg-[var(--bg-surface-solid)] px-3 text-sm text-strong outline-none focus:border-brand"
                 >
                   <option value="">Tanpa mata kuliah</option>
+                  {course?.unknown && <option value={d.subject ?? ""}>{course.name}</option>}
                   {courses.map((c) => (
                     <option key={c.key} value={c.key}>
                       {c.name}
@@ -404,7 +405,7 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
           )}
           {isNew ? (
             <p className="text-xs text-subtle">Simpan tugas dulu, lalu tambahkan lampiran.</p>
-          ) : !d.subject ? (
+          ) : !d.subject || course?.unknown ? (
             <p className="text-xs text-subtle">Pilih mata kuliah dulu supaya lampiran masuk ke folder My File yang tepat.</p>
           ) : (
             <div

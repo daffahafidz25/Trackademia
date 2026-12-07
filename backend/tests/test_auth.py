@@ -54,7 +54,7 @@ def test_callback_creates_user_session_and_redirects(client, monkeypatch):
     # user baru: TANPA matkul contoh (matkul datang dari jadwal/“+ Matkul baru”), tipe dokumen cuma Materi + Soal
     assert client.get("/api/courses").json() == []
     assert [t["name"] for t in client.get("/api/doc-types").json()] == ["Materi", "Soal"]
-    assert [t["name"] for t in client.get("/api/class-types").json()] == ["Kuliah", "Praktikum", "Tutorial", "Asistensi"]
+    assert [t["name"] for t in client.get("/api/class-types").json()] == ["Kuliah", "Praktikum", "Kuis", "Asistensi"]
     assert client.get("/api/sessions").json() == []
     assert client.get("/api/files").json() == []
 

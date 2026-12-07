@@ -12,7 +12,7 @@ from .models import ClassType, Course, DocType
 @admin.register(Course)
 class CourseAdmin(admin.ModelAdmin):
     list_display = ("name", "full_name", "code", "sks", "colour", "user", "session_count", "task_count", "file_count", "is_default")
-    list_filter = ("tone", "is_default", "sks")
+    list_filter = ("tone", "is_default", "sks", ("deleted_at", admin.EmptyFieldListFilter))
     search_fields = ("name", "full_name", "code", "lecturer", "key", "user__username", "user__name")
     list_select_related = ("user",)
     autocomplete_fields = ("user",)
@@ -20,7 +20,7 @@ class CourseAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("user", "key", "name", "tone")}),
         ("Detail", {"fields": ("full_name", "code", "sks", "lecturer", "klass", "room")}),
-        ("Urutan & asal", {"fields": ("position", "is_default", "created_at")}),
+        ("Urutan & asal", {"fields": ("position", "is_default", "created_at", "deleted_at")}),
     )
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Course]:

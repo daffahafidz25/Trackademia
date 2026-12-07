@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { BellRing, ClipboardList, Paperclip, Plus } from "lucide-react"
 import { Topbar } from "@/components/layout/app-shell"
-import { useCourses } from "@/components/shared/courses"
+import { UNKNOWN_COURSE, UNKNOWN_KEY, useCourses } from "@/components/shared/courses"
 import { HeaderPrimary, HeaderSecondary, PageHeader } from "@/components/shared/page-header"
 import { EASE, Reveal } from "@/components/shared/primitives"
 import { useSemester } from "@/components/shared/user"
@@ -41,9 +41,10 @@ export function TasksPage() {
   const open = tasks.filter((t) => !isDone(t))
   const late = now ? tasks.filter((t) => isLate(t, now)).length : 0
   const list = tasks
-    .filter((t) => (subject === "all" || t.subject === subject) && (level === "all" || t.level === level) && !(hideDone && isDone(t)))
+    .filter((t) => (subject === "all" || (subject === UNKNOWN_KEY ? !!t.subject && !!courseOf(t.subject).unknown : t.subject === subject)) && (level === "all" || t.level === level) && !(hideDone && isDone(t)))
     .sort((a, b) => (sort === "deadline" ? a.deadline - b.deadline : sort === "level" ? b.level - a.level || a.deadline - b.deadline : progress(a) - progress(b)))
   const usedSubjects = courses.filter((c) => tasks.some((t) => t.subject === c.key))
+  const hasUnknown = tasks.some((t) => t.subject && courseOf(t.subject).unknown)
 
   return (
     <>
@@ -85,6 +86,11 @@ export function TasksPage() {
               {c.name}
             </Chip>
           ))}
+          {hasUnknown && (
+            <Chip on={subject === UNKNOWN_KEY} color="var(--text-subtle)" onClick={() => setSubject(subject === UNKNOWN_KEY ? "all" : UNKNOWN_KEY)}>
+              {UNKNOWN_COURSE}
+            </Chip>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1" role="radiogroup" aria-label="Tingkat kesulitan">

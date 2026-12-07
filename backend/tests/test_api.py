@@ -10,7 +10,7 @@ def test_demo_account_is_seeded(client):
     assert me["name"] == "Nadia Rahma"
     assert len(client.get("/api/courses").json()) == 8
     assert [t["name"] for t in client.get("/api/doc-types").json()] == ["Materi", "Kuis", "Soal Ujian", "Catatan", "Referensi"]
-    assert [t["name"] for t in client.get("/api/class-types").json()] == ["Kuliah", "Praktikum", "Tutorial", "Asistensi"]
+    assert [t["name"] for t in client.get("/api/class-types").json()] == ["Kuliah", "Praktikum", "Kuis", "Asistensi"]
     assert len(client.get("/api/sessions").json()) == 14
     files = client.get("/api/files").json()
     assert len(files) == 17
@@ -34,11 +34,31 @@ def test_course_crud_and_rules(client):
     assert client.patch("/api/courses/c-sistem-operasi", json={"klass": "Kelas C"}).json()["klass"] == "Kelas C"
     assert client.patch("/api/courses/c-sistem-operasi", json={"room": "  Gd. A · R. 2.2301 "}).json()["room"] == "Gd. A · R. 2.2301"
     assert client.patch("/api/courses/c-sistem-operasi", json={"room": ""}).json()["room"] is None
-    assert client.delete("/api/courses/basdat").status_code == 400  # bawaan
     client.post("/api/sessions", json={"subject": "c-sistem-operasi", "type": "Kuliah", "day": 2, "start": 600, "end": 700, "room": "R. 1"})
-    assert client.delete("/api/courses/c-sistem-operasi").status_code == 409  # masih dipakai
     assert client.delete("/api/courses/c-jarkom").status_code == 204
-    assert client.delete("/api/courses/c-jarkom").status_code == 404
+    assert client.delete("/api/courses/c-jarkom").status_code == 404  # unused: removed for good
+    keys = lambda: {c["key"] for c in client.get("/api/courses").json()}  # noqa: E731
+    assert "c-jarkom" not in keys()
+
+
+def test_deleting_a_matkul_keeps_tugas_and_files(client):
+    """Jadwal of a deleted matkul go; tugas & files stay, still pointing at its (now hidden) key."""
+    task = client.post("/api/tasks", json={"title": "Laporan", "subject": "basdat", "deadline": "2026-12-20T10:00:00Z", "difficulty": "Sedang"}).json()
+    n_files = sum(1 for f in client.get("/api/files").json() if f["subject"] == "basdat")
+    assert n_files and any(s["subject"] == "basdat" for s in client.get("/api/sessions").json())
+
+    assert client.delete("/api/courses/basdat").status_code == 204
+    assert "basdat" not in {c["key"] for c in client.get("/api/courses").json()}
+    assert not any(s["subject"] == "basdat" for s in client.get("/api/sessions").json())
+    assert next(t for t in client.get("/api/tasks").json() if t["id"] == task["id"])["subject"] == "basdat"
+    assert sum(1 for f in client.get("/api/files").json() if f["subject"] == "basdat") == n_files
+    # the name is free again
+    assert client.post("/api/courses", json={"name": "Basis Data", "tone": "teal"}).status_code == 201
+
+    assert client.delete("/api/courses").status_code == 204  # hapus semua
+    assert client.get("/api/courses").json() == []
+    assert client.get("/api/sessions").json() == [] or all(s["subject"] is None for s in client.get("/api/sessions").json())
+    assert any(t["id"] == task["id"] for t in client.get("/api/tasks").json())
 
 
 def test_doc_and_class_types(client):

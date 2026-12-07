@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import {
   BellRing,
+  BookOpen,
   Calendar,
   Check,
   Download,
@@ -47,6 +48,7 @@ import { PopupSettings } from "@/features/focus-timer/timer-ui"
 import { LEVELS, LEVEL_TONE } from "@/features/tasks/data"
 import { ReminderForm } from "@/features/tasks/reminder-modal"
 import { Switch } from "@/features/tasks/task-drawer"
+import { CourseManager } from "./course-manager"
 import { useReminders, useTasks } from "@/features/tasks/use-tasks"
 
 const SECTIONS: [string, string, LucideIcon][] = [
@@ -54,6 +56,7 @@ const SECTIONS: [string, string, LucideIcon][] = [
   ["notifikasi", "Notifikasi & pengingat", BellRing],
   ["fokus", "Focus Timer", Timer],
   ["akademik", "Akademik", GraduationCap],
+  ["matkul", "Mata kuliah", BookOpen],
   ["google", "Integrasi Google", Link2],
   ["akun", "Akun & data", UserRound],
 ]
@@ -127,6 +130,7 @@ export function SettingsPage() {
           <NotificationSection />
           <FocusSection />
           <AcademicSection />
+          <CourseSection />
           <GoogleSection />
           <AccountSection />
         </div>
@@ -633,6 +637,17 @@ function SemesterDates() {
         </div>
       </div>
     </Card>
+  )
+}
+
+/* ───────────────────────────── Mata kuliah ───────────────────────────── */
+function CourseSection() {
+  return (
+    <Section id="matkul" icon={BookOpen} title="Mata kuliah" desc="Katalog matkul bersama untuk Jadwal, Tugas & My File.">
+      <Card title="Daftar mata kuliah" desc="Hapus matkul yang tidak dipakai lagi. Tugas & file-nya tetap aman.">
+        <CourseManager btn={btn} />
+      </Card>
+    </Section>
   )
 }
 

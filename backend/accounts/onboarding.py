@@ -30,7 +30,7 @@ COURSES = [
 DOC_TYPES = [("Materi", "sky"), ("Kuis", "amber"), ("Soal Ujian", "rose"), ("Catatan", "emerald"), ("Referensi", "violet")]
 #: every real account starts with just these; the user adds the rest ("+ Tipe baru")
 STARTER_DOC_TYPES = [("Materi", "sky"), ("Soal", "rose")]
-CLASS_TYPES = ["Kuliah", "Praktikum", "Tutorial", "Asistensi"]
+CLASS_TYPES = ["Kuliah", "Praktikum", "Kuis", "Asistensi"]
 
 
 def _t(h: int, m: int = 0) -> int:
@@ -49,10 +49,10 @@ SESSIONS = [
     ("psikologi", "Kuliah", 2, _t(13), _t(15, 30), "Gd. Pusat · R. MPKT 4", 30, True, None),
     ("fisika", "Kuliah", 3, _t(8), _t(9, 40), "Gd. MIPA · R. C101", 30, True, None),
     ("fisika", "Praktikum", 3, _t(13), _t(15), "Lab Fisika Dasar", 30, True, "Modul 5: Optika — jas lab wajib."),
-    ("kalkulus", "Tutorial", 3, _t(15, 30), _t(16, 20), "Gd. A · R. 2.2201", 10, False, None),
-    ("statistik", "Tutorial", 4, _t(8), _t(9, 40), "Gd. A · R. 2.2405", 10, True, None),
+    ("kalkulus", "Kuis", 3, _t(15, 30), _t(16, 20), "Gd. A · R. 2.2201", 10, False, None),
+    ("statistik", "Kuis", 4, _t(8), _t(9, 40), "Gd. A · R. 2.2405", 10, True, None),
     ("basdat", "Asistensi", 4, _t(9), _t(10, 30), "Lab Komputer 2", 15, False, None),
-    ("matdis", "Tutorial", 4, _t(13, 30), _t(14, 20), "Gd. A · R. 2.2302", 10, True, None),
+    ("matdis", "Kuis", 4, _t(13, 30), _t(14, 20), "Gd. A · R. 2.2302", 10, True, None),
 ]
 
 # name, ext, subject, type, size_kb, pages, hours ago, source task

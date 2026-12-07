@@ -10,7 +10,7 @@ from schedule.models import ClassSession
 
 from .models import ClassType, Course, DocType
 from .schemas import ClassTypeIn, ClassTypeOut, CourseIn, CourseOut, CoursePatch, DocTypeIn, DocTypeOut
-from .services import course_by_key, course_usage, name_taken, next_position, unique_course_key
+from .services import active_courses, course_by_key, delete_course, name_taken, next_position, unique_course_key
 
 router = Router(tags=["katalog"], by_alias=True)
 
@@ -18,7 +18,7 @@ router = Router(tags=["katalog"], by_alias=True)
 # ───────────────────────────── mata kuliah ─────────────────────────────
 @router.get("/courses", response=list[CourseOut])
 def list_courses(request: HttpRequest):
-    return list(Course.objects.filter(user=me(request)))
+    return list(active_courses(me(request)))
 
 
 @router.post("/courses", response={201: CourseOut})
@@ -48,14 +48,20 @@ def update_course(request: HttpRequest, key: str, body: CoursePatch):
     return course
 
 
+@router.delete("/courses", response={204: None})
+def delete_all_courses(request: HttpRequest):
+    """Hapus semua mata kuliah. Jadwal kuliahnya ikut terhapus; tugas & file tetap ada (matkul tidak diketahui)."""
+    for course in active_courses(me(request)):
+        delete_course(course)
+    return 204, None
+
+
 @router.delete("/courses/{key}", response={204: None})
-def delete_course(request: HttpRequest, key: str):
+def remove_course(request: HttpRequest, key: str):
+    """Hapus satu mata kuliah. Jadwal kuliahnya ikut terhapus; tugas & file tetap ada (matkul tidak diketahui)."""
     course = course_by_key(me(request), key)
-    if course.is_default:
-        raise HttpError(400, "Mata kuliah bawaan tidak bisa dihapus.")
-    if course_usage(course):
-        raise HttpError(409, "Mata kuliah masih dipakai jadwal, tugas, atau file.")
-    course.delete()
+    if course.deleted_at is None:
+        delete_course(course)
     return 204, None
 
 

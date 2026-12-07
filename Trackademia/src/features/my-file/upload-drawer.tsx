@@ -2,7 +2,7 @@
 
 import { useRef, useState, type DragEvent } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { Check, FileUp, FolderOpen, FolderPlus, Plus, Sparkles, Tag, Trash2, UploadCloud, X } from "lucide-react"
+import { Check, FileUp, FolderOpen, FolderPlus, Plus, Tag, Trash2, UploadCloud, X } from "lucide-react"
 import { EASE } from "@/components/shared/primitives"
 import { useToast } from "@/components/shared/toast"
 import { useSemester } from "@/components/shared/user"
@@ -73,17 +73,11 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
     setDrag(false)
     add(e.dataTransfer.files)
   }
-  const fillSample = () =>
-    setFiles([
-      { key: "s1", name: "Slide-Pertemuan-9-Transaksi", ext: "pptx", sizeKb: 4210 },
-      { key: "s2", name: "Catatan-Kelas-Indexing", ext: "md", sizeKb: 32 },
-    ])
 
   const upload = async () => {
     if (!files.length) return
     setPhase("uploading")
-    // "Pakai contoh file" has no real bytes — send a small placeholder so the flow still works end-to-end
-    const blobs = files.map((f) => f.file ?? new File([`Contoh file Trackademia: ${f.name}`], `${f.name}.${f.ext}`, { type: "text/plain" }))
+    const blobs = files.flatMap((f) => (f.file ? [f.file] : []))
     const show = (pct: number) => setProgress(Object.fromEntries(files.map((f, i) => [f.key, pct >= 100 ? 100 : Math.round(pct * (1 - i * 0.06))])))
     try {
       await onUpload(blobs, subject, type, show)
@@ -153,9 +147,6 @@ export function UploadDrawer({ open, onClose, onUpload, inUse }: { open: boolean
                   <div className="mt-4 flex flex-wrap justify-center gap-2">
                     <button onClick={() => inputRef.current?.click()} className="rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3.5 py-1.5 text-xs font-semibold text-strong hover:border-brand/40">
                       Pilih dari perangkat
-                    </button>
-                    <button onClick={fillSample} className="inline-flex items-center gap-1 rounded-pill px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-soft dark:text-glow">
-                      <Sparkles className="size-3.5" /> Pakai contoh file
                     </button>
                   </div>
                   <input ref={inputRef} type="file" multiple hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.md,.txt,.xls,.xlsx,.csv" onChange={(e) => add(e.target.files)} />

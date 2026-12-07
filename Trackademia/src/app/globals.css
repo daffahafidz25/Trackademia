@@ -267,6 +267,12 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
   }
+  /* the feature ticker stays alive (Windows "Animation effects" off sets this media query): slower, still pauses on
+     hover. Pengaturan → "Kurangi animasi" below is more specific and still stops it. */
+  .animate-marquee {
+    animation-duration: 70s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 /* Pengaturan → "Kurangi animasi" (data-motion on <html>, set before paint by theme-script) */

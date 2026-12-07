@@ -27,7 +27,8 @@ def test_task_crud_progress_and_done(client):
     msgs = [n["message"] for n in client.get("/api/notifications").json()]
     assert any("ditambahkan" in m for m in msgs) and any("selesai. Kerja bagus" in m for m in msgs)
 
-    assert client.delete("/api/courses/fisika").status_code in (400, 409)
+    assert client.delete("/api/courses/fisika").status_code == 204  # the tugas survives its matkul
+    assert any(x["id"] == t["id"] and x["subject"] == "fisika" for x in client.get("/api/tasks").json())
     assert client.delete(f"/api/tasks/{t['id']}").status_code == 204
     assert all(x["id"] != t["id"] for x in client.get("/api/tasks").json())
 

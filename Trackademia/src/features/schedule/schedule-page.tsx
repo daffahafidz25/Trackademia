@@ -94,6 +94,7 @@ function Schedule() {
   /** null = backend offline (demo); otherwise real Google Calendar connection */
   const gLive = google.status !== null
   const calConnected = !!google.status?.calendar.connected
+  const dateRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const sectionRef = useRef<HTMLElement>(null)
 
@@ -319,7 +320,7 @@ function Schedule() {
             </Stat>
             <p className="num relative z-10 mt-4 flex flex-wrap gap-1.5 text-[11px] whitespace-nowrap">
               <span className="rounded-pill bg-mk-violet/12 px-2 py-0.5 font-semibold text-mk-violet">{stats.kuliah} kuliah</span>
-              <span className="rounded-pill bg-muted px-2 py-0.5 font-semibold text-body">{stats.other} praktikum &amp; tutorial</span>
+              <span className="rounded-pill bg-muted px-2 py-0.5 font-semibold text-body">{stats.other} praktikum, kuis &amp; lainnya</span>
               {stats.events > 0 && <span className="rounded-pill bg-mk-amber/12 px-2 py-0.5 font-semibold text-mk-amber">+{stats.events} kegiatan mendatang</span>}
             </p>
           </SpotlightCard>
@@ -413,17 +414,37 @@ function Schedule() {
                 <ChevronRight className="size-4" />
               </IconBtn>
             </div>
-            <label className="relative flex h-10 items-center gap-1.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong transition-colors focus-within:border-brand hover:border-brand/40" title="Lompat ke tanggal">
-              <CalendarDays className="size-3.5 text-brand dark:text-glow" />
-              <span className="hidden sm:inline">Pilih tanggal</span>
-              <input
-                type="date"
+            {/* a transparent <input type=date> on top only opens on its tiny calendar icon in Chrome — open the native picker explicitly */}
+            <div className="relative">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  const el = dateRef.current
+                  if (!el) return
+                  try {
+                    el.showPicker()
+                  } catch {
+                    el.focus()
+                  }
+                }}
                 aria-label="Lompat ke tanggal"
+                title="Lompat ke tanggal"
+                className="flex h-10 items-center gap-1.5 rounded-pill border border-line bg-[var(--bg-surface-solid)] px-3 text-xs font-semibold text-strong transition-colors hover:border-brand/40 focus-visible:border-brand"
+              >
+                <CalendarDays className="size-3.5 text-brand dark:text-glow" />
+                <span className="hidden sm:inline">Pilih tanggal</span>
+              </motion.button>
+              <input
+                ref={dateRef}
+                type="date"
+                tabIndex={-1}
+                aria-hidden
                 value={base ? isoDay(base) : ""}
                 onChange={(e) => e.target.value && goTo(parseDay(e.target.value))}
-                className="absolute inset-0 cursor-pointer opacity-0 [color-scheme:light] dark:[color-scheme:dark]"
+                className="pointer-events-none absolute bottom-0 left-0 h-px w-full opacity-0 [color-scheme:light] dark:[color-scheme:dark]"
               />
-            </label>
+            </div>
             <div role="tablist" aria-label="Tampilan jadwal" className="flex items-center gap-1 rounded-pill border border-line bg-[var(--bg-surface-solid)] p-1">
               {VIEWS.map((v) => {
                 const Icon = v.icon

@@ -2,7 +2,7 @@ import type { Tone } from "@/components/shared/courses"
 import type { SubjectKey } from "@/components/shared/primitives"
 
 /* ───────────────────────────── Types ───────────────────────────── */
-export const CLASS_TYPES = ["Kuliah", "Praktikum", "Tutorial", "Asistensi"] as const
+export const CLASS_TYPES = ["Kuliah", "Praktikum", "Kuis", "Asistensi"] as const
 export type ClassType = (typeof CLASS_TYPES)[number]
 
 export const DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"] as const
@@ -85,11 +85,11 @@ export const INITIAL_SESSIONS: Session[] = [
   // Kamis
   { id: "s9", subject: "fisika", type: "Kuliah", day: 3, start: t(8), end: t(9, 40), room: "Gd. MIPA · R. C101", reminder: 30, synced: true },
   { id: "s10", subject: "fisika", type: "Praktikum", day: 3, start: t(13), end: t(15), room: "Lab Fisika Dasar", reminder: 30, synced: true, note: "Modul 5: Optika — jas lab wajib." },
-  { id: "s11", subject: "kalkulus", type: "Tutorial", day: 3, start: t(15, 30), end: t(16, 20), room: "Gd. A · R. 2.2201", reminder: 10, synced: false },
+  { id: "s11", subject: "kalkulus", type: "Kuis", day: 3, start: t(15, 30), end: t(16, 20), room: "Gd. A · R. 2.2201", reminder: 10, synced: false },
   // Jumat
-  { id: "s12", subject: "statistik", type: "Tutorial", day: 4, start: t(8), end: t(9, 40), room: "Gd. A · R. 2.2405", reminder: 10, synced: true },
+  { id: "s12", subject: "statistik", type: "Kuis", day: 4, start: t(8), end: t(9, 40), room: "Gd. A · R. 2.2405", reminder: 10, synced: true },
   { id: "s13", subject: "basdat", type: "Asistensi", day: 4, start: t(9), end: t(10, 30), room: "Lab Komputer 2", reminder: 15, synced: false },
-  { id: "s14", subject: "matdis", type: "Tutorial", day: 4, start: t(13, 30), end: t(14, 20), room: "Gd. A · R. 2.2302", reminder: 10, synced: true },
+  { id: "s14", subject: "matdis", type: "Kuis", day: 4, start: t(13, 30), end: t(14, 20), room: "Gd. A · R. 2.2302", reminder: 10, synced: true },
 ]
 
 /** Tugas terkait per matkul (preview — data penuh ada di fitur Tugas). */

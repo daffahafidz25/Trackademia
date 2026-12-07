@@ -26,6 +26,9 @@ class Course(models.Model):
     is_default = models.BooleanField(default=False)
     position = models.IntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)
+    #: set when the student deleted this matkul while tugas or files still point at it: the row stays so those keep
+    #: their link, but the matkul is hidden everywhere and they show as "Mata kuliah tidak diketahui"
+    deleted_at = models.DateTimeField("dihapus pada", null=True, blank=True)
 
     class Meta:
         db_table = "courses"
