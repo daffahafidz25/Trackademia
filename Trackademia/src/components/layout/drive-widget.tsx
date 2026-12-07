@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, CheckCircle2, CloudOff, Link2 } from "lucide-react"
+import { AlertTriangle, HardDrive, Link2 } from "lucide-react"
 import { usePathname } from "next/navigation"
 import { useBackend } from "@/components/shared/backend"
 import { syncedAgo, useGoogle } from "@/components/shared/google"
 import { EASE } from "@/components/shared/primitives"
 import { api } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 type Summary = { connected: boolean; files: number; sizeKb: number; pending: number; lastSync: string | null; nearFull: boolean; freeMb: number | null }
 
@@ -60,24 +61,25 @@ export function DriveWidget({ ready }: { ready: boolean }) {
       initial={{ opacity: 0, y: 16 }}
       animate={ready ? { opacity: 1, y: 0 } : {}}
       transition={{ delay: 0.6, ease: EASE }}
-      className="mt-auto hidden rounded-lg border border-line bg-[var(--bg-surface-solid)] p-4 lg:block lg:collapsed:hidden"
+      className="mt-auto hidden rounded-lg border border-line bg-[var(--bg-surface-solid)] p-3.5 lg:block lg:collapsed:hidden"
     >
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-strong">Google Drive</span>
-        {connected ? (
-          <span className="inline-flex items-center gap-1 font-semibold text-mk-emerald">
-            <CheckCircle2 className="size-3.5" /> Terhubung
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-subtle">
-            <CloudOff className="size-3.5" /> Belum terhubung
-          </span>
-        )}
+      <div className="flex items-center gap-3">
+        <span className="relative grid size-9 shrink-0 place-items-center rounded-md bg-[linear-gradient(135deg,#1D4ED8,#38BDF8)] text-white shadow-[0_8px_18px_-10px_rgba(37,99,235,0.9)]">
+          <HardDrive className="size-4" />
+          <span
+            aria-hidden
+            className={cn("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-[var(--bg-surface-solid)]", connected ? "bg-mk-emerald" : "bg-[var(--text-subtle)]")}
+          />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm leading-tight font-semibold text-strong">Google Drive</p>
+          <p className={cn("text-[11px] leading-tight", connected ? "font-semibold text-mk-emerald" : "text-subtle")}>{connected ? "Terhubung" : "Belum terhubung"}</p>
+        </div>
       </div>
 
       {connected ? (
         <>
-          <p className="num mt-2 text-[11px] text-body">
+          <p className="num mt-3 text-[11px] text-body">
             Academic Tracker · {s ? `${s.files} file · ${fmtSize(s.sizeKb)}` : "…"}
           </p>
           <p className="mt-0.5 text-[11px] text-subtle">
@@ -102,12 +104,12 @@ export function DriveWidget({ ready }: { ready: boolean }) {
         </>
       ) : (
         <>
-          <p className="mt-2 text-[11px] leading-snug text-subtle">Salin file kuliahmu otomatis ke folder Academic Tracker di Drive.</p>
+          <p className="mt-3 text-[11px] leading-snug text-subtle">File kuliah otomatis tersalin ke Drive.</p>
           <motion.button
             type="button"
             whileTap={{ scale: 0.95 }}
             onClick={() => google.connect("drive", pathname)}
-            className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-pill bg-brand-soft text-xs font-semibold text-brand transition-colors hover:bg-brand hover:text-white dark:text-glow"
+            className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-pill border border-brand/30 bg-brand-soft text-xs font-semibold text-brand transition-colors hover:border-transparent hover:bg-brand hover:text-white dark:text-glow dark:hover:text-white"
           >
             <Link2 className="size-3.5" /> Hubungkan
           </motion.button>
