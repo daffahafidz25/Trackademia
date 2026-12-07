@@ -6,7 +6,6 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
-from django.db.models import Sum
 from django.http import HttpRequest, HttpResponseRedirect
 from ninja import Router
 from ninja.errors import HttpError
@@ -38,21 +37,6 @@ class GoogleStatus(BaseModel):
     email: str | None = None
     drive: ServiceStatus
     calendar: ServiceStatus
-
-
-class DriveSummary(BaseModel):
-    """Sidebar widget: what Trackademia keeps in the student's Drive (not the account's whole quota)."""
-
-    connected: bool
-    #: files copied into Academic Tracker / their total size
-    files: int = 0
-    sizeKb: int = 0
-    #: files not (yet) copied — failed, or uploaded before Drive was connected
-    pending: int = 0
-    lastSync: str | None = None
-    #: the Google account is (almost) out of space, so new copies may fail
-    nearFull: bool = False
-    freeMb: int | None = None
 
 
 def _scope(service: str) -> str:
@@ -91,31 +75,6 @@ def status(request: HttpRequest):
             lastSync=_iso(acct.calendar_synced_at) if acct else None,
         ),
     )
-
-
-@router.get("/drive/summary", response=DriveSummary)
-def drive_summary(request: HttpRequest):
-    """Ringkasan Drive untuk sidebar: isi folder Academic Tracker + peringatan kalau penyimpanan Google hampir penuh."""
-    user = me(request)
-    if not configured():
-        return DriveSummary(connected=False)
-    with client_for(user, settings.GOOGLE_DRIVE_SCOPE) as g:
-        if g is None:
-            return DriveSummary(connected=False)
-        mine = FileItem.objects.filter(user=user)
-        synced = mine.filter(drive_status="synced")
-        summary = DriveSummary(
-            connected=True,
-            files=synced.count(),
-            sizeKb=synced.aggregate(s=Sum("size_kb"))["s"] or 0,
-            pending=mine.exclude(drive_status="synced").count(),
-            lastSync=_iso(g.acct.drive_synced_at),
-        )
-        try:
-            summary.nearFull, summary.freeMb = drive.near_full(g)
-        except GoogleError:
-            pass  # the quota is only a courtesy warning
-        return summary
 
 
 @router.get("/connect")

@@ -34,7 +34,6 @@ import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
 
-import { DriveWidget } from "./drive-widget"
 import { COMMAND_EVENT, GlobalSearch, openCommand } from "./global-search"
 
 export { COMMAND_EVENT }
@@ -209,7 +208,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
         })}
       </nav>
 
-      <DriveWidget ready={ready} />
+      <div aria-hidden className="mt-auto hidden lg:block" />
 
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3 lg:mt-3 lg:collapsed:mt-auto">
         <button

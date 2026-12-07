@@ -226,7 +226,8 @@ function MyFile() {
   const stats = {
     total: fileStats.total,
     fromTask: fileStats.fromTask,
-    sizeGb: fileStats.sizeKb / 1024 / 1024,
+    // files copied into the student's Drive (demo: all of them once "connected")
+    inDrive: online ? files.filter((f) => f.driveStatus === "synced").length : demoConnected ? files.length : 0,
     week: fileStats.addedWeek,
   }
   const perWeekday = fileStats.addedPerDay
@@ -321,13 +322,21 @@ function MyFile() {
 
               <motion.div variants={fadeUp}>
                 <SpotlightCard className="h-full p-5">
-                  <Stat icon={HardDrive} label="Penyimpanan Drive" tone="sky">
-                    <CountUp to={stats.sizeGb} decimals={2} suffix=" GB" />
+                  <Stat icon={HardDrive} label="File di Google Drive" tone="sky">
+                    <CountUp to={stats.inDrive} />
                   </Stat>
                   <div className="mt-4 h-2 overflow-hidden rounded-full bg-line">
-                    <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" initial={{ width: 0 }} whileInView={{ width: `${(stats.sizeGb / 15) * 100}%` }} viewport={{ once: true }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} />
+                    <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" initial={{ width: 0 }} whileInView={{ width: `${files.length ? (stats.inDrive / files.length) * 100 : 0}%` }} viewport={{ once: true }} transition={{ duration: 1.2, ease: EASE, delay: 0.3 }} />
                   </div>
-                  <p className="num mt-2 text-[11px] text-subtle">dari 15 GB kuota Google</p>
+                  <p className="mt-2 text-[11px] text-subtle">
+                    {driveConnected ? (
+                      <>
+                        dari <span className="num">{files.length}</span> file sudah tersalin ke Drive
+                      </>
+                    ) : (
+                      "Hubungkan Google Drive untuk menyalin file"
+                    )}
+                  </p>
                 </SpotlightCard>
               </motion.div>
 

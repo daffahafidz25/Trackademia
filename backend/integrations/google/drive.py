@@ -13,20 +13,6 @@ from ..models import DriveFolder, GoogleAccount
 from .client import GoogleClient, GoogleError
 
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
-ABOUT_URL = "https://www.googleapis.com/drive/v3/about"
-#: warn when less than this is left in the student's Google storage (or 95 % is used)
-NEAR_FULL_FREE_BYTES = 500 * 1024 * 1024
-
-
-def near_full(g: GoogleClient) -> tuple[bool, int | None]:
-    """(almost full?, free MB) of the whole Google account storage (Drive + Gmail + Photos). Only used to warn that new
-    copies may fail — the number itself is not shown, since most of it is not Trackademia's. Unlimited → (False, None)."""
-    quota = g.request("GET", ABOUT_URL, params={"fields": "storageQuota(limit,usage)"}).json().get("storageQuota", {})
-    if not quota.get("limit"):
-        return False, None
-    limit, usage = int(quota["limit"]), int(quota.get("usage", 0))
-    free = max(limit - usage, 0)
-    return free < NEAR_FULL_FREE_BYTES or usage >= limit * 0.95, free // (1024 * 1024)
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 ROOT_NAME = "Academic Tracker"
