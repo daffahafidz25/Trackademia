@@ -21,6 +21,8 @@ class Course(models.Model):
     sks = models.IntegerField(null=True, blank=True)
     lecturer = models.CharField(max_length=120, null=True, blank=True)
     klass = models.CharField("kelas", max_length=48, null=True, blank=True)
+    #: ruang kuliah default; jadwal baru untuk matkul ini memakai ruang ini sebagai isian awal
+    room = models.CharField("ruang", max_length=64, null=True, blank=True)
     is_default = models.BooleanField(default=False)
     position = models.IntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now)

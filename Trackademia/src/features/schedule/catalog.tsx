@@ -19,6 +19,8 @@ export type SchedCourse = {
   sks: number
   lecturer: string
   klass: string
+  /** ruang default — isian awal untuk jadwal baru matkul ini */
+  room: string
   custom?: boolean
   /** a kegiatan (bukan jadwal kuliah): name + color of its own, no matkul behind it */
   event?: boolean
@@ -54,7 +56,7 @@ export const courseLine = (c: SchedCourse, ...extra: (string | false | undefined
 
 export const EVENT_TYPE = "Kegiatan"
 export const isEvent = (s: Pick<Session, "subject">) => !s.subject
-const eventLabel = (title = "Kegiatan", tone: Tone = "cobalt"): SchedCourse => ({ key: "", short: title, name: title, color: toneVar(tone), code: "", sks: 0, lecturer: "", klass: "", event: true })
+const eventLabel = (title = "Kegiatan", tone: Tone = "cobalt"): SchedCourse => ({ key: "", short: title, name: title, color: toneVar(tone), code: "", sks: 0, lecturer: "", klass: "", room: "", event: true })
 
 export function SchedCatalogProvider({ children }: { children: ReactNode }) {
   const { courses: shared, courseOf, addCourse, updateCourse, removeCourse } = useCourses()
@@ -73,6 +75,7 @@ export function SchedCatalogProvider({ children }: { children: ReactNode }) {
         sks: c.sks ?? base?.sks ?? 0,
         lecturer: c.lecturer ?? base?.lecturer ?? "",
         klass: c.klass ?? base?.klass ?? "",
+        room: c.room ?? "",
         custom: c.custom,
       }
     }

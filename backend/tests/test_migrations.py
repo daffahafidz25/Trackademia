@@ -20,7 +20,7 @@ def columns(table: str) -> set[str]:
 @pytest.mark.django_db(transaction=True)
 def test_legacy_database_is_adopted_without_data_loss():
     # 1) put the database in the shape the FastAPI backend left it: legacy tables, no Django bookkeeping
-    MigrationExecutor(connection).migrate([("admin", None), ("accounts", "0001_initial")])
+    MigrationExecutor(connection).migrate([("admin", None), ("accounts", "0001_initial"), ("catalog", "0001_initial")])
     assert "is_staff" not in columns("users") and "password" not in columns("users")
     with connection.cursor() as cur:
         cur.execute("INSERT INTO users (username, name, major, created_at, bio) VALUES ('lama', 'User Lama', 'Ilmu Komputer', '2026-09-01 00:00:00', '')")

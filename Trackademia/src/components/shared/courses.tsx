@@ -20,9 +20,9 @@ export const TONE_LABEL: Record<Tone, string> = { cobalt: "Kobalt", indigo: "Ind
 export const MAX_NAME = 32
 
 /** Optional academic details (used by Jadwal Kuliah). */
-export type CourseMeta = { fullName?: string; code?: string; sks?: number; lecturer?: string; klass?: string }
+export type CourseMeta = { fullName?: string; code?: string; sks?: number; lecturer?: string; klass?: string; room?: string }
 export type Course = CourseMeta & { key: string; name: string; color: string; tone?: string; custom?: boolean }
-type ApiCourse = { key: string; name: string; tone: string; fullName: string | null; code: string | null; sks: number | null; lecturer: string | null; klass: string | null; isDefault: boolean }
+type ApiCourse = { key: string; name: string; tone: string; fullName: string | null; code: string | null; sks: number | null; lecturer: string | null; klass: string | null; room: string | null; isDefault: boolean }
 
 export type Result = { ok: true; value: string } | { ok: false; error: string }
 
@@ -37,6 +37,7 @@ const fromApi = (c: ApiCourse): Course => ({
   sks: c.sks ?? undefined,
   lecturer: c.lecturer ?? undefined,
   klass: c.klass ?? undefined,
+  room: c.room ?? undefined,
   custom: !c.isDefault,
 })
 
@@ -111,6 +112,7 @@ export function CoursesProvider({ children }: { children: ReactNode }) {
           sks: meta.sks && meta.sks > 0 ? meta.sks : undefined,
           lecturer: text(meta.lecturer),
           klass: text(meta.klass),
+          room: text(meta.room),
         }
         mutate(
           (l) => l.map((c) => (c.key === key ? next : c)),
@@ -118,7 +120,7 @@ export function CoursesProvider({ children }: { children: ReactNode }) {
           () =>
             api<ApiCourse>(`/api/courses/${encodeURIComponent(key)}`, {
               method: "PATCH",
-              json: { name: next.name, tone, fullName: next.fullName ?? "", code: next.code ?? "", sks: next.sks ?? null, lecturer: next.lecturer ?? "", klass: next.klass ?? "" },
+              json: { name: next.name, tone, fullName: next.fullName ?? "", code: next.code ?? "", sks: next.sks ?? null, lecturer: next.lecturer ?? "", klass: next.klass ?? "", room: next.room ?? "" },
             }),
           (row) => mutate((l) => l.map((c) => (c.key === key ? fromApi(row) : c)))
         )

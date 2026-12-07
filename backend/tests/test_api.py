@@ -16,7 +16,7 @@ def test_demo_account_is_seeded(client):
     assert len(files) == 17
     assert files[0]["name"] == "UTS-BasDat-2025"  # newest first
     basdat = next(c for c in client.get("/api/courses").json() if c["key"] == "basdat")
-    assert basdat == {"key": "basdat", "name": "Basis Data", "tone": "teal", "fullName": "Basis Data", "code": "CSGE602070", "sks": 4, "lecturer": "Dr. Rina Kusumawati", "klass": "Kelas A", "isDefault": True}
+    assert basdat == {"key": "basdat", "name": "Basis Data", "tone": "teal", "fullName": "Basis Data", "code": "CSGE602070", "sks": 4, "lecturer": "Dr. Rina Kusumawati", "klass": "Kelas A", "room": None, "isDefault": True}
 
 
 def test_course_crud_and_rules(client):
@@ -32,6 +32,8 @@ def test_course_crud_and_rules(client):
     assert client.post("/api/courses", json={"name": "Jarkom", "tone": "sky", "key": "basdat"}).json()["key"] == "c-jarkom"
 
     assert client.patch("/api/courses/c-sistem-operasi", json={"klass": "Kelas C"}).json()["klass"] == "Kelas C"
+    assert client.patch("/api/courses/c-sistem-operasi", json={"room": "  Gd. A · R. 2.2301 "}).json()["room"] == "Gd. A · R. 2.2301"
+    assert client.patch("/api/courses/c-sistem-operasi", json={"room": ""}).json()["room"] is None
     assert client.delete("/api/courses/basdat").status_code == 400  # bawaan
     client.post("/api/sessions", json={"subject": "c-sistem-operasi", "type": "Kuliah", "day": 2, "start": 600, "end": 700, "room": "R. 1"})
     assert client.delete("/api/courses/c-sistem-operasi").status_code == 409  # masih dipakai

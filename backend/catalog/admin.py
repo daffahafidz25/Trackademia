@@ -19,7 +19,7 @@ class CourseAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at",)
     fieldsets = (
         (None, {"fields": ("user", "key", "name", "tone")}),
-        ("Detail", {"fields": ("full_name", "code", "sks", "lecturer", "klass")}),
+        ("Detail", {"fields": ("full_name", "code", "sks", "lecturer", "klass", "room")}),
         ("Urutan & asal", {"fields": ("position", "is_default", "created_at")}),
     )
 

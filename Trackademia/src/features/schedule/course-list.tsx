@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { AnimatePresence, motion } from "motion/react"
-import { AlertTriangle, CalendarHeart, ChevronRight, FolderOpen, PencilLine, UserRound } from "lucide-react"
+import { AlertTriangle, CalendarHeart, ChevronRight, FolderOpen, MapPin, PencilLine, UserRound } from "lucide-react"
 import { EASE, SpotlightCard, fadeUp, staggerParent } from "@/components/shared/primitives"
 import { INITIAL_FILES } from "@/features/my-file/data"
 import { cn } from "@/lib/utils"
@@ -52,6 +52,11 @@ export function CourseList({ sessions, conflicts, week, weeks, today, onSelect }
                   {c.lecturer && (
                     <p className="mt-1.5 flex items-center gap-1.5 text-xs text-body">
                       <UserRound className="size-3.5 text-subtle" /> {c.lecturer}
+                    </p>
+                  )}
+                  {c.room && (
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-body">
+                      <MapPin className="size-3.5 text-subtle" /> {c.room}
                     </p>
                   )}
                 </div>

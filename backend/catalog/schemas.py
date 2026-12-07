@@ -18,6 +18,7 @@ class CourseOut(Model):
     sks: int | None = None
     lecturer: str | None = None
     klass: str | None = None
+    room: str | None = None
     is_default: bool = False
 
 
@@ -31,6 +32,7 @@ class CourseIn(Model):
     sks: Sks = None
     lecturer: opt_text(120) = None
     klass: opt_text(48) = None
+    room: opt_text(64) = None
 
 
 class CoursePatch(Model):
@@ -41,6 +43,7 @@ class CoursePatch(Model):
     sks: Sks = None
     lecturer: opt_text(120) = None
     klass: opt_text(48) = None
+    room: opt_text(64) = None
 
 
 class DocTypeOut(Model):

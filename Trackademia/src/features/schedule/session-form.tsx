@@ -39,16 +39,16 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/
 
 const DURATIONS = [50, 100, 150]
 const MAX_TITLE = 60
-const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "" }
+const BLANK_META = { fullName: "", code: "", sks: "", lecturer: "", klass: "", room: "" }
 
-function MetaInput({ label, value, onChange, placeholder, mono, className, inputMode }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; mono?: boolean; className?: string; inputMode?: "numeric" }) {
+function MetaInput({ label, value, onChange, placeholder, mono, className, inputMode, maxLength = 48 }: { label: string; value: string; onChange: (v: string) => void; placeholder: string; mono?: boolean; className?: string; inputMode?: "numeric"; maxLength?: number }) {
   return (
     <label className={cn("flex flex-col gap-1", className)}>
       <span className="text-[10px] font-semibold text-subtle">{label}</span>
       <input
         value={value}
         inputMode={inputMode}
-        maxLength={48}
+        maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
         placeholder={placeholder}
@@ -89,7 +89,12 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
   const [adding, setAdding] = useState<null | "course" | "type">(null)
   const [meta, setMeta] = useState(BLANK_META)
   // a fresh account has no matkul yet: never preselect a key that doesn't exist
-  const [d, setD] = useState<Draft>(() => ({ ...initial, subject: courses.some((x) => x.key === initial.subject) ? initial.subject : (courses[0]?.key ?? "") }))
+  const [d, setD] = useState<Draft>(() => {
+    const subject = courses.some((x) => x.key === initial.subject) ? initial.subject : (courses[0]?.key ?? "")
+    // a new jadwal starts in the matkul's usual ruang (if it has one)
+    const room = initial.room || (!initial.id && courses.find((x) => x.key === subject)?.room) || ""
+    return { ...initial, subject, room }
+  })
   const [startStr, setStartStr] = useState(fmt(initial.start))
   const [endStr, setEndStr] = useState(fmt(initial.end))
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }))
@@ -242,7 +247,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.95 }}
-                      onClick={() => set({ subject: k.key })}
+                      onClick={() => set({ subject: k.key, ...(!d.room.trim() || d.room === c.room ? { room: k.room } : {}) })}
                       aria-pressed={on}
                       className={cn("flex h-10 w-full items-center gap-2 rounded-md border px-2.5 text-left text-xs font-semibold transition-colors", on ? "text-strong" : "border-line text-body hover:border-brand/30", removable && "pr-7")}
                       style={on ? { borderColor: k.color, background: `color-mix(in oklab, ${k.color} 14%, transparent)` } : undefined}
@@ -280,9 +285,9 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                 onCancel={() => setAdding(null)}
                 onSubmit={(name, tone) => {
                   const sks = Number(meta.sks)
-                  const r = addCourse({ name, tone, fullName: meta.fullName.trim() || undefined, code: meta.code.trim() || undefined, sks: sks > 0 ? sks : undefined, lecturer: meta.lecturer.trim() || undefined, klass: meta.klass.trim() || undefined })
+                  const r = addCourse({ name, tone, fullName: meta.fullName.trim() || undefined, code: meta.code.trim() || undefined, sks: sks > 0 ? sks : undefined, lecturer: meta.lecturer.trim() || undefined, klass: meta.klass.trim() || undefined, room: meta.room.trim() || undefined })
                   if (r.ok) {
-                    set({ subject: r.value })
+                    set({ subject: r.value, ...(meta.room.trim() && !d.room.trim() ? { room: meta.room.trim() } : {}) })
                     setAdding(null)
                     setMeta(BLANK_META)
                     toast({ tone: "success", title: "Mata kuliah ditambahkan", desc: `“${name.trim()}” siap dipakai di Jadwal & My File.` })
@@ -296,19 +301,20 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
                   <MetaInput label="SKS" placeholder="3" value={meta.sks} onChange={(v) => setMeta((m) => ({ ...m, sks: v.replace(/\D/g, "").slice(0, 1) }))} mono inputMode="numeric" />
                   <MetaInput label="Dosen" placeholder="Nama dosen" value={meta.lecturer} onChange={(v) => setMeta((m) => ({ ...m, lecturer: v }))} />
                   <MetaInput label="Kelas" placeholder="Kelas A" value={meta.klass} onChange={(v) => setMeta((m) => ({ ...m, klass: v }))} />
+                  <MetaInput className="col-span-2" label="Ruang" placeholder="mis. A2.51 (Gedbar)" value={meta.room} maxLength={64} onChange={(v) => setMeta((m) => ({ ...m, room: v }))} />
                 </div>
                 <p className="mt-1.5 text-[10px] text-subtle">Semua detail opsional — bisa dikosongkan.</p>
               </AddLabelPanel>
             )}
           </AnimatePresence>
-          {hasCourse && adding !== "course" && <CourseEditAccordion courseKey={d.subject} />}
+          {hasCourse && adding !== "course" && <CourseEditAccordion courseKey={d.subject} onSaved={(room) => room && (!d.room.trim() || d.room === c.room) && set({ room })} />}
           {subjectErr && touched && adding !== "course" && (
             <p role="alert" className="mt-2 text-xs font-semibold text-mk-rose">
               {subjectErr}
             </p>
           )}
           {adding !== "course" && hasCourse && (
-            <p className="num mt-2 text-[11px] text-subtle">{[c.code, c.sks ? `${c.sks} SKS` : "", c.klass, c.lecturer].filter(Boolean).join(" · ") || "Matkul kustom · tanpa detail tambahan"}</p>
+            <p className="num mt-2 text-[11px] text-subtle">{[c.code, c.sks ? `${c.sks} SKS` : "", c.klass, c.room, c.lecturer].filter(Boolean).join(" · ") || "Matkul kustom · tanpa detail tambahan"}</p>
           )}
         </fieldset>
 
@@ -454,7 +460,7 @@ function Form({ initial, sessions, onClose, onSave }: { initial: Draft; sessions
               list="room-list"
               value={d.room}
               onChange={(e) => set({ room: e.target.value })}
-              placeholder="mis. Gd. A · R. 2.2301"
+              placeholder="mis. A2.51 (Gedbar)"
               aria-invalid={!!(roomErr && touched)}
               className={cn("h-11 w-full rounded-md border bg-[var(--bg-surface-solid)] pr-3 pl-10 text-sm text-strong outline-none placeholder:text-subtle focus:border-brand", roomErr && touched ? "border-mk-rose" : "border-line")}
             />

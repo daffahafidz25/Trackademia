@@ -22,20 +22,21 @@ function Input({ label, value, onChange, placeholder, mono, className, inputMode
 }
 
 /** Form to edit one matkul: short name, palette color and the optional academic details. */
-export function CourseEditForm({ courseKey, onDone }: { courseKey: string; onDone: () => void }) {
+export function CourseEditForm({ courseKey, onDone, onSaved }: { courseKey: string; onDone: () => void; onSaved?: (room: string) => void }) {
   const { course, updateCourse } = useSchedCatalog()
   const { courseOf } = useCourses()
   const toast = useToast()
   const c = course(courseKey)
   const [name, setName] = useState(c.short)
   const [tone, setTone] = useState<Tone>(((courseOf(courseKey).tone as Tone) ?? "cobalt") as Tone)
-  const [meta, setMeta] = useState({ fullName: c.name === c.short ? "" : c.name, code: c.code, sks: c.sks ? String(c.sks) : "", lecturer: c.lecturer, klass: c.klass })
+  const [meta, setMeta] = useState({ fullName: c.name === c.short ? "" : c.name, code: c.code, sks: c.sks ? String(c.sks) : "", lecturer: c.lecturer, klass: c.klass, room: c.room })
   const [error, setError] = useState<string | null>(null)
   const color = toneVar(tone)
 
   const save = () => {
-    const r = updateCourse(courseKey, { name, tone, fullName: meta.fullName, code: meta.code, sks: Number(meta.sks) || undefined, lecturer: meta.lecturer, klass: meta.klass })
+    const r = updateCourse(courseKey, { name, tone, fullName: meta.fullName, code: meta.code, sks: Number(meta.sks) || undefined, lecturer: meta.lecturer, klass: meta.klass, room: meta.room })
     if (!r.ok) return setError(r.error)
+    onSaved?.(meta.room.trim())
     toast({ tone: "success", title: "Detail mata kuliah disimpan", desc: "Ikut berubah di Jadwal, Tugas & My File." })
     onDone()
   }
@@ -71,6 +72,7 @@ export function CourseEditForm({ courseKey, onDone }: { courseKey: string; onDon
         <Input label="SKS" placeholder="3" value={meta.sks} onChange={(v) => setMeta((m) => ({ ...m, sks: v.replace(/\D/g, "").slice(0, 1) }))} mono inputMode="numeric" />
         <Input label="Dosen" placeholder="Nama dosen" value={meta.lecturer} maxLength={120} onChange={(v) => setMeta((m) => ({ ...m, lecturer: v }))} />
         <Input label="Kelas" placeholder="Kelas A" value={meta.klass} onChange={(v) => setMeta((m) => ({ ...m, klass: v }))} />
+        <Input className="col-span-2" label="Ruang" placeholder="mis. A2.51 (Gedbar)" value={meta.room} maxLength={64} onChange={(v) => setMeta((m) => ({ ...m, room: v }))} />
       </div>
 
       <p className="mt-3 text-[10px] font-semibold text-subtle">Warna</p>
@@ -110,7 +112,7 @@ export function CourseEditForm({ courseKey, onDone }: { courseKey: string; onDon
 }
 
 /** "✎ Edit detail <matkul> ▾" — collapsible editor shown under the matkul picker. */
-export function CourseEditAccordion({ courseKey }: { courseKey: string }) {
+export function CourseEditAccordion({ courseKey, onSaved }: { courseKey: string; onSaved?: (room: string) => void }) {
   const { course } = useSchedCatalog()
   const [open, setOpen] = useState(false)
   const [shownFor, setShownFor] = useState(courseKey)
@@ -142,7 +144,7 @@ export function CourseEditAccordion({ courseKey }: { courseKey: string }) {
         {open && (
           <motion.div key={courseKey} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.35, ease: EASE }} className="overflow-hidden">
             <div className="pt-1.5">
-              <CourseEditForm courseKey={courseKey} onDone={() => setOpen(false)} />
+              <CourseEditForm courseKey={courseKey} onDone={() => setOpen(false)} onSaved={onSaved} />
             </div>
           </motion.div>
         )}
