@@ -34,6 +34,7 @@ import { GoogleProvider } from "@/components/shared/google"
 import "@/features/wrapped/wrapped-banner.css"
 import { setSidebarCollapsed, useSidebarCollapsed } from "@/lib/preferences"
 
+import { DriveWidget } from "./drive-widget"
 import { COMMAND_EVENT, GlobalSearch, openCommand } from "./global-search"
 
 export { COMMAND_EVENT }
@@ -208,22 +209,7 @@ function Sidebar({ active, onNav }: { active: string; onNav: (n: NavItem) => voi
         })}
       </nav>
 
-      {/* storage widget */}
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={ready ? { opacity: 1, y: 0 } : {}}
-        transition={{ delay: 0.6, ease: EASE }}
-        className="mt-auto hidden rounded-lg border border-line bg-[var(--bg-surface-solid)] p-4 lg:block lg:collapsed:hidden"
-      >
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-strong">Google Drive</span>
-          <span className="num text-subtle">1.8 / 15 GB</span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
-          <motion.div className="h-full rounded-full bg-[linear-gradient(90deg,#2563EB,#38BDF8)]" initial={{ width: 0 }} animate={ready ? { width: "12%" } : {}} transition={{ delay: 0.9, duration: 1.2, ease: EASE }} />
-        </div>
-        <p className="mt-2 text-[11px] text-subtle">Folder Academic Tracker tersinkron.</p>
-      </motion.div>
+      <DriveWidget ready={ready} />
 
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3 lg:mt-3 lg:collapsed:mt-auto">
         <button

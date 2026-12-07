@@ -29,6 +29,7 @@ class FakeGoogle:
         self.revoked: list[str] = []
         self.refreshes = 0
         self.granted = f"openid email {DRIVE} {CAL}"
+        self.quota = {"limit": str(15 * 1024**3), "usage": str(2 * 1024**3)}
 
     def handler(self, req: httpx.Request) -> httpx.Response:
         url, m = req.url, req.method
@@ -49,6 +50,8 @@ class FakeGoogle:
 
         assert req.headers["Authorization"].startswith("Bearer at-")
         # ── Drive ──
+        if path == "/drive/v3/about":
+            return httpx.Response(200, json={"storageQuota": self.quota})
         if path == "/drive/v3/files" and m == "POST":
             body = json.loads(req.content)
             fid = f"folder-{next(self.ids)}"
@@ -287,3 +290,17 @@ def test_semester_dates_move_the_recurring_events(client, google):
     ev = google.events[ev["id"]]
     assert ev["start"]["dateTime"] == "2027-02-07T09:00:00"  # first Sunday on/after the start
     assert ev["recurrence"] == ["RRULE:FREQ=WEEKLY;UNTIL=20270604T165900Z"]
+
+
+def test_drive_summary_for_the_sidebar(client, google):
+    assert client.get("/api/google/drive/summary").json() == {"connected": False, "files": 0, "sizeKb": 0, "pending": 0, "lastSync": None, "nearFull": False, "freeMb": None}
+    connect(client, "drive")
+    client.post("/api/files", data={"subject": "basdat", "type": "Materi"}, files=[("files", ("Slide 9.pdf", PDF, "application/pdf"))])
+    s = client.get("/api/google/drive/summary").json()
+    assert s["connected"] and s["files"] == 1 and s["sizeKb"] >= 0 and s["pending"] >= 1  # demo rows were never copied
+    assert s["nearFull"] is False and s["freeMb"] == 13 * 1024
+
+    google.quota = {"limit": str(15 * 1024**3), "usage": str(15 * 1024**3 - 100 * 1024**2)}
+    assert client.get("/api/google/drive/summary").json()["nearFull"] is True
+    google.quota = {"usage": "123"}  # Workspace without a limit
+    assert client.get("/api/google/drive/summary").json()["nearFull"] is False
