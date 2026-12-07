@@ -4,7 +4,7 @@ import { TaskFocusHistory } from "@/features/focus-timer/analytics"
 
 import { useRef, useState, type DragEvent, type ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { BellRing, BookPlus, Check, FolderOpen, Paperclip, Pencil, Plus, Trash2, UploadCloud, X } from "lucide-react"
+import { BellRing, BookPlus, Check, CheckCheck, FolderOpen, Paperclip, Pencil, Plus, Trash2, UploadCloud, X } from "lucide-react"
 import { AddLabelPanel } from "@/components/shared/add-label-panel"
 import { nextTone, useCourses } from "@/components/shared/courses"
 import { useToast } from "@/components/shared/toast"
@@ -94,6 +94,18 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
       ...d,
       subtasks: d.subtasks.map((s, j) => (j === i ? { ...s, done: !s.done } : s)),
     }
+    setD(next)
+    if (mode === "view") void save(next)
+  }
+  /** "Tandai selesai" — a tugas without sub-tugas is done when the student says so */
+  const toggleDone = () => {
+    const next = { ...d, doneAt: d.doneAt != null ? null : Date.now() }
+    setD(next)
+    if (mode === "view") void save(next)
+  }
+  /** with sub-tugas: tick them all at once */
+  const finishAll = () => {
+    const next = { ...d, subtasks: d.subtasks.map((s) => ({ ...s, done: true })) }
     setD(next)
     if (mode === "view") void save(next)
   }
@@ -360,7 +372,42 @@ function Body({ task, now, cfg, onClose, onSave, onDelete, onAttach, onDetach, o
               ))}
             </AnimatePresence>
           </ul>
-          {!d.subtasks.length && <p className="text-xs text-subtle">Belum ada sub-tugas. Pecah tugasmu jadi langkah kecil.</p>}
+          {!d.subtasks.length && (
+            <>
+              <motion.button
+                type="button"
+                role="checkbox"
+                aria-checked={d.doneAt != null}
+                whileTap={{ scale: 0.98 }}
+                onClick={toggleDone}
+                disabled={busy && mode === "view"}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-lg border p-3.5 text-left transition-colors",
+                  d.doneAt != null ? "border-mk-emerald/50 bg-mk-emerald/10" : "border-line hover:border-brand/40 hover:bg-brand-soft/40"
+                )}
+              >
+                <span className={cn("grid size-7 shrink-0 place-items-center rounded-pill border-2 transition-colors", d.doneAt != null ? "border-mk-emerald bg-mk-emerald text-white" : "border-subtle/60")}>
+                  <AnimatePresence>
+                    {d.doneAt != null && (
+                      <motion.span initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0 }} transition={{ type: "spring", stiffness: 500, damping: 22 }}>
+                        <Check className="size-4" strokeWidth={3} />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-strong">{d.doneAt != null ? "Tugas selesai" : "Tandai selesai"}</span>
+                  <span className="block text-[11px] text-subtle">{d.doneAt != null ? "Klik lagi kalau ternyata belum selesai." : "Tugas ini tidak punya sub-tugas — tandai langsung kalau sudah beres."}</span>
+                </span>
+              </motion.button>
+              {mode === "edit" && <p className="mt-2 text-xs text-subtle">Atau pecah tugasmu jadi langkah kecil di bawah ini.</p>}
+            </>
+          )}
+          {mode === "view" && d.subtasks.length > 0 && p < 100 && (
+            <button type="button" onClick={finishAll} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 rounded-pill px-2 py-1 text-xs font-semibold text-brand hover:bg-brand-soft disabled:opacity-50 dark:text-glow">
+              <CheckCheck className="size-3.5" /> Tandai semua selesai
+            </button>
+          )}
           {mode === "edit" && (
             <div className="mt-2 flex gap-2">
               <input

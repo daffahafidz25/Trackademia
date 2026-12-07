@@ -50,10 +50,14 @@ export const toApi = (t: Task) => ({
   deadline: new Date(t.deadline).toISOString(),
   reminder: t.reminder,
   subtasks: t.subtasks.map(({ title, done }) => ({ title, done })),
+  // only used when there are no sub-tugas ("Tandai selesai")
+  done: t.doneAt != null,
 })
 
-export const progress = (t: Pick<Task, "subtasks">) => (t.subtasks.length ? Math.round((t.subtasks.filter((s) => s.done).length / t.subtasks.length) * 100) : 0)
-export const statusOf = (t: Pick<Task, "subtasks">) => {
+/** checklist share; a tugas without sub-tugas is 100 once marked done ("Tandai selesai"), else 0 */
+export const progress = (t: Pick<Task, "subtasks" | "doneAt">) =>
+  t.subtasks.length ? Math.round((t.subtasks.filter((s) => s.done).length / t.subtasks.length) * 100) : t.doneAt != null ? 100 : 0
+export const statusOf = (t: Pick<Task, "subtasks" | "doneAt">) => {
   const p = progress(t)
   return p === 100 ? "Selesai" : p === 0 ? "Belum mulai" : "Sedang dikerjakan"
 }

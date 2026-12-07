@@ -68,6 +68,8 @@ class TaskIn(Model):
     deadline: datetime
     reminder: bool = True
     subtasks: Annotated[list[SubtaskIO], Field(max_length=50)] = []
+    #: "Tandai selesai" for a tugas without sub-tasks (with sub-tasks, done = every sub-task ticked)
+    done: bool = False
 
     @field_validator("title")
     @classmethod

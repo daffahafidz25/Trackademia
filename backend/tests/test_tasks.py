@@ -105,3 +105,18 @@ def test_optional_description(client):
     body = {k: t[k] for k in ("title", "subject", "level", "deadline", "reminder", "subtasks")}
     assert client.put(f"/api/tasks/{t['id']}", json=body | {"description": ""}).json()["description"] == ""
     assert client.post("/api/tasks", json=body | {"description": "x" * 2001}).status_code == 422
+
+
+def test_task_without_subtasks_can_be_marked_done(client):
+    """"Tandai selesai": a tugas with no sub-tugas is done when the student says so."""
+    body = {"title": "Baca bab 5", "subject": "fisika", "deadline": iso(timedelta(days=2))}
+    t = client.post("/api/tasks", json=body).json()
+    assert t["progress"] == 0 and t["doneAt"] is None
+    done = client.put(f"/api/tasks/{t['id']}", json={**body, "done": True}).json()
+    assert done["progress"] == 100 and done["doneAt"] is not None
+    assert any("Baca bab 5 selesai" in n["message"] for n in client.get("/api/notifications").json())
+    again = client.put(f"/api/tasks/{t['id']}", json={**body, "done": False}).json()
+    assert again["progress"] == 0 and again["doneAt"] is None
+    # with sub-tugas the checklist decides, the switch is ignored
+    sub = client.put(f"/api/tasks/{t['id']}", json={**body, "done": True, "subtasks": [{"title": "Ringkas"}]}).json()
+    assert sub["progress"] == 0 and sub["doneAt"] is None

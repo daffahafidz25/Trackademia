@@ -153,7 +153,8 @@ def apply(user: User, t: Task, body: TaskIn) -> None:
 
 
 def all_done(body: TaskIn) -> bool:
-    return bool(body.subtasks) and all(s.done for s in body.subtasks)
+    """With sub-tasks: all of them ticked. Without: the "Tandai selesai" switch."""
+    return all(s.done for s in body.subtasks) if body.subtasks else body.done
 
 
 def sync_task(user: User, t: Task, delete: bool = False) -> None:

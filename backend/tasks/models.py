@@ -38,10 +38,11 @@ class Task(models.Model):
 
     @property
     def progress(self) -> int:
-        """0–100, from the sub-tasks (uses the prefetched list when there is one)."""
+        """0–100, from the sub-tasks (uses the prefetched list when there is one). A tugas without sub-tasks is simply
+        done (100) or not (0), as marked by the student."""
         subs = list(self.subtasks.all())
         if not subs:
-            return 0
+            return 100 if self.done_at else 0
         return round(sum(1 for s in subs if s.done) / len(subs) * 100)
 
     @property
