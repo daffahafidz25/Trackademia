@@ -101,8 +101,6 @@ Buka `http://localhost:3000`. Konfigurasi lingkungan (database, Google OAuth, SS
 
 ## Tim
 
-| Nama | Bagian |
-|---|---|
-| **Fada** | Landing Page, Jadwal Kuliah, My File |
-| **Radit** | Task Management, Dashboard, Reminder, Focus Timer |
-| **Dewa** | Login SSO UI & profil, Google Calendar sync, Semester Wrapped, Focus analytics |
+- Fada
+- Radit
+- Dewa
