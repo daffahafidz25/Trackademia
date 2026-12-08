@@ -101,6 +101,6 @@ Buka `http://localhost:3000`. Konfigurasi lingkungan (database, Google OAuth, SS
 
 ## Tim
 
-- Fada
-- Radit
-- Dewa
+- Daffa Hafidz Ibni
+- Muhamad Raditya Pratama
+- I Dewa Ananta Widya Wardhana
