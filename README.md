@@ -22,7 +22,7 @@
 deadline tugas, dokumen perkuliahan, sampai sesi belajar fokus. Semua data tersinkron dengan **Google Calendar** dan
 **Google Drive**, dan di akhir semester mahasiswa mendapat rangkuman perjalanan belajarnya lewat **Semester Wrapped**.
 
-Proyek ini dibuat sebagai **Project DDP**.
+Proyek ini dibuat sebagai **Project Akhir DDP 1 Fakultas Ilmu Komputer Universitas Indonesia**.
 
 ## Fitur
 
